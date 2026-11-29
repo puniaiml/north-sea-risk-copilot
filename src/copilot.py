@@ -1,6 +1,7 @@
 """Pure helpers behind the Streamlit app: query building, method choice and the core-only retriever."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -50,12 +51,12 @@ def best_method(results_path=None, default="hybrid"):
         return default
 
 
-def core_retriever(chunks, embeddings, encode):
-    """Retrievers over the core offshore chunks only. Without embeddings or an encoder it is BM25 only.
+def core_retriever(chunks, embeddings, encode, core_only=True):
+    """Retrievers over the core offshore chunks, or over all chunks. Without embeddings or an encoder it is BM25 only.
 
     Returns (retrievers, available_methods).
     """
-    mask = np.array([bool(c.get("core", False)) for c in chunks])
+    mask = np.array([bool(c.get("core", False)) or not core_only for c in chunks])
     subset = [c for c, keep in zip(chunks, mask) if keep] or list(chunks)
     if not mask.any():
         mask = np.ones(len(chunks), dtype=bool)
@@ -63,3 +64,56 @@ def core_retriever(chunks, embeddings, encode):
         return retrieval.Retrievers(subset, np.asarray(embeddings)[mask], encode), list(retrieval.METHODS)
     dummy = np.zeros((len(subset), 1), dtype=np.float32)
     return retrieval.Retrievers(subset, dummy, lambda texts: np.zeros((len(texts), 1), dtype=np.float32)), ["bm25"]
+
+
+GUIDANCE_TYPES = ("hse_bulletin", "hse_notice", "hse_offshore_page", "guidance", "regulation", "standard")
+
+
+def year_of(date):
+    """Four digit year from an ISO-like date string, or None."""
+    d = str(date or "")[:4]
+    return int(d) if d.isdigit() and 1900 <= int(d) <= 2100 else None
+
+
+def source_kind(doc_type):
+    """Group document types into guidance (regulator notices, guidelines) and incident reports."""
+    return "Guidance and notices" if doc_type != "maib_report" else "Incident reports"
+
+
+def filter_mask(chunks, kinds=None, min_year=None, keep_undated=True):
+    """Boolean mask over chunks for chosen kinds (from source_kind) and a first year. None means no filter."""
+    mask = np.ones(len(chunks), dtype=bool)
+    for i, c in enumerate(chunks):
+        if kinds is not None and source_kind(c.get("doc_type", "")) not in kinds:
+            mask[i] = False
+        if min_year is not None:
+            y = year_of(c.get("date"))
+            if (y is None and not keep_undated) or (y is not None and y < min_year):
+                mask[i] = False
+    return mask
+
+
+def corpus_summary(chunks):
+    """Documents and chunks by kind, source and year, as a list of dicts."""
+    docs = {}
+    for c in chunks:
+        d = docs.setdefault(c["doc_id"], dict(kind=source_kind(c.get("doc_type", "")), source=c.get("source", ""),
+                                              year=year_of(c.get("date")), chunks=0))
+        d["chunks"] += 1
+    return list(docs.values())
+
+
+INCIDENT_RE = re.compile(r"\b(accidents?|incidents?|previous|previously|past|happened|occurred|history|cases?|examples?|lessons?|"
+                         r"fatal\w*|collisions?|failures?|injur\w*)\b", re.I)
+SOURCES_DEFAULT = 3
+SOURCES_INCIDENT = 6
+
+
+def is_incident_question(question):
+    """True when the question asks about past events, which need several sources rather than one."""
+    return INCIDENT_RE.search(question or "") is not None
+
+
+def default_sources(question):
+    """Number of sources to retrieve: more for questions about past incidents."""
+    return SOURCES_INCIDENT if is_incident_question(question) else SOURCES_DEFAULT

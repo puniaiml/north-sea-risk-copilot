@@ -6,6 +6,7 @@ HSE and MAIB passages. It is a coursework prototype and not an operational safet
 
 import inspect
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,11 +16,14 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import answer
 import config as cfg
 import copilot
 import explain
+import live
 import retrieval
 
 st.set_page_config(page_title="North Sea Risk Copilot", page_icon="🌊", layout="wide")
@@ -69,23 +73,24 @@ def load_sample():
     return pd.read_csv(cfg.TEST_SAMPLE_PATH, parse_dates=["time"])
 
 
-@st.cache_resource(show_spinner="Loading safety corpus")
-def load_search():
-    """Core-only retrievers, the methods they support and the method chosen from the benchmark.
+METHOD_CHOICES = {"Best from the benchmark": None, "Keyword (BM25)": "bm25", "Embedding (dense)": "dense", "Hybrid (keyword + embedding)": "hybrid"}
 
-    The embedding model is loaded only when the chosen method needs it.
+
+@st.cache_resource(show_spinner="Loading safety corpus")
+def load_search(all_documents=False, with_embeddings=False):
+    """Retrievers over the offshore-focused documents or all documents, and the methods they support.
+
+    The embedding model is loaded only when embeddings are requested and available.
     """
     chunks = retrieval.load_chunks()
-    method = copilot.best_method()
     embeddings, encode = None, None
-    if method != "bm25" and cfg.EMBEDDINGS_PATH.exists():
+    if with_embeddings and cfg.EMBEDDINGS_PATH.exists():
         try:
             encode = retrieval.load_encoder()
             embeddings = np.load(cfg.EMBEDDINGS_PATH)
         except Exception:
             encode, embeddings = None, None
-    R, available = copilot.core_retriever(chunks, embeddings, encode)
-    return R, (method if method in available else available[-1]), available
+    return copilot.core_retriever(chunks, embeddings, encode, core_only=not all_documents)
 
 
 def risk_badge(label, prob):
@@ -104,15 +109,173 @@ def drivers_chart(drivers):
     return fig
 
 
-def live_tab():
-    """Replay tab: forecast, drivers and cited passages."""
+@st.cache_data(ttl=cfg.LIVE_CACHE_S, show_spinner="Fetching live conditions")
+def load_live():
+    """Recent and forecast hourly data for every site from Open-Meteo."""
+    return live.fetch_all()
+
+
+@st.cache_resource(show_spinner=False)
+def load_llm():
+    """Optional language model for written answers, active only when an API key is configured."""
+
+    def lookup(name):
+        value = os.environ.get(name, "")
+        if value:
+            return value
+        try:
+            return str(st.secrets.get(name, "") or "")
+        except Exception:
+            return ""
+
+    try:
+        return answer.llm_from_settings(lookup)
+    except Exception:
+        return None
+
+
+def conditions_panel(row):
+    """Current conditions as metrics."""
+    shown = [(k, n, u) for k, n, u in CONDITIONS if k in row.index]
+    cols = st.columns(3)
+    for i, (k, n, u) in enumerate(shown):
+        cols[i % 3].metric(n, f"{row[k]:.1f} {u}")
+    t = cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
+    st.caption(f"Limits used: Warning from {t['wind_warn']} m/s wind at 100 m or {t['wave_warn']} m waves, "
+               f"Critical from {t['wind_crit']} m/s or {t['wave_crit']} m.")
+
+
+def class_bars(proba):
+    """Bar chart of the three class probabilities."""
+    fig = px.bar(x=copilot.CLASS_NAMES, y=proba, color=copilot.CLASS_NAMES, color_discrete_map=COLOURS)
+    fig.update_layout(height=260, showlegend=False, margin=dict(l=10, r=10, t=10, b=10), yaxis_title="Probability", xaxis_title="")
+    fig.update_yaxes(range=[0, 1])
+    return fig
+
+
+def forecast_figure(g, now):
+    """Wind and wave height for the day before and the day after `now`, with the limits."""
+    t = cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
+    w = g[(g["time"] >= now - pd.Timedelta(hours=24)) & (g["time"] <= now + pd.Timedelta(hours=24))]
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08,
+                        subplot_titles=("Wind at 100 m (m/s)", "Significant wave height (m)"))
+    fig.add_trace(go.Scatter(x=w["time"], y=w[t["wind_col"]], mode="lines", name="Wind", line=dict(color="#4c78a8")), row=1, col=1)
+    fig.add_trace(go.Scatter(x=w["time"], y=w["wave_height"], mode="lines", name="Waves", line=dict(color="#2a9d8f")), row=2, col=1)
+    for row, warn, crit in ((1, t["wind_warn"], t["wind_crit"]), (2, t["wave_warn"], t["wave_crit"])):
+        fig.add_hline(y=warn, line_dash="dash", line_color=COLOURS["Warning"], row=row, col=1)
+        fig.add_hline(y=crit, line_dash="dash", line_color=COLOURS["Critical"], row=row, col=1)
+    fig.add_shape(type="line", x0=now.to_pydatetime(), x1=now.to_pydatetime(), y0=0, y1=1, yref="paper", line=dict(color="#888", width=1))
+    fig.update_layout(height=420, showlegend=False, margin=dict(l=10, r=10, t=40, b=10))
+    return fig
+
+
+def passage_cards(passages):
+    """Numbered source passages with publisher, year, type and link."""
+    for i, c in enumerate(passages, 1):
+        year = copilot.year_of(c.get("date"))
+        meta = ", ".join(x for x in (c.get("source", ""), str(year) if year else "date not recorded", copilot.source_kind(c.get("doc_type", ""))) if x)
+        with st.expander(f"[{i}] {c.get('title', c['doc_id'])} ({meta})", expanded=i == 1):
+            text = answer.clean(c["text"])
+            st.write(text if len(text) < 900 else text[:900].rsplit(" ", 1)[0] + " ...")
+            st.markdown(f"Source: [{c.get('source', 'link')}]({c['url']})")
+
+
+EXAMPLES = [
+    "When should crew transfers be suspended in high waves?",
+    "What are the hazards of lifting operations in strong wind?",
+    "What checks are needed before a helicopter lands on a platform in strong gusts?",
+    "What lessons come from incidents during personnel transfer by gangway?",
+]
+
+
+def coverage_panel(R):
+    """What the searched corpus contains, by year and kind, so its age and size are visible."""
+    df = pd.DataFrame(copilot.corpus_summary(R.chunks))
+    year = df["year"].dropna()
+    a, b, c, d = st.columns(4)
+    a.metric("Documents searched", len(df))
+    b.metric("Passages", int(df["chunks"].sum()))
+    c.metric("Newest year", int(year.max()) if len(year) else "n/a")
+    d.metric("From 2016 on", f"{(year >= 2016).mean():.0%}" if len(year) else "n/a")
+    chart = df.assign(year=df["year"].map(lambda y: str(int(y)) if pd.notna(y) else "no date")).groupby(["year", "kind"], as_index=False).size()
+    plot(px.bar(chart, x="year", y="size", color="kind", labels=dict(size="documents")))
+    st.caption("Many incident reports are old, and the corpus holds no document that states transfer or lifting limits as numbers. "
+               "Use the filters below to prefer recent guidance. Dates are the publication dates recorded when the page was collected.")
+
+
+def assistant_tab():
+    """Question answering over the corpus with filters, cited sources and an honest no-answer."""
+    st.subheader("Safety Assistant")
+    st.caption("Ask a question about offshore operations. The answer is built from the HSE, MAIB and other guidance documents, with the sources listed.")
+    scope = st.radio("Search scope", ["Offshore-focused documents", "All documents"], horizontal=True, key="qa_scope")
+    m1, m2 = st.columns(2)
+    choice = m1.selectbox("Search method", list(METHOD_CHOICES), key="qa_method")
+    wanted = METHOD_CHOICES[choice] or copilot.best_method()
+    count = m2.selectbox("Sources to show", ["Auto", 3, 4, 5, 6, 8], key="qa_sources")
+    R, available = load_search(scope == "All documents", wanted != "bm25")
+    method = wanted if wanted in available else "bm25"
+    if method != wanted:
+        st.warning(f"{wanted} search is not available in this deployment because the embedding model is not installed. Using keyword search.")
+    with st.expander("What the corpus covers"):
+        coverage_panel(R)
+    c1, c2 = st.columns(2)
+    kinds = c1.multiselect("Document types", ["Guidance and notices", "Incident reports"], default=["Guidance and notices", "Incident reports"], key="qa_kinds")
+    years = sorted({y for y in (copilot.year_of(c.get("date")) for c in R.chunks) if y})
+    min_year = None
+    if years and years[0] < years[-1]:
+        chosen = c2.slider("Only documents from this year on", years[0], years[-1], years[0], key="qa_year")
+        min_year = chosen if chosen > years[0] else None
+    keep_undated = st.checkbox("Include documents with no recorded date", value=True, key="qa_undated")
+    allowed = copilot.filter_mask(R.chunks, kinds or None, min_year, keep_undated)
+    docs_match = len({c["doc_id"] for c, ok in zip(R.chunks, allowed) if ok})
+    st.caption(f"{docs_match} documents match the filters.")
+    typed = st.text_input("Your question", placeholder="For example: when should crew transfers be suspended in high waves?", key="qa_question")
+    example = st.selectbox("Or pick an example", ["(none)"] + EXAMPLES, key="qa_example")
+    question = typed.strip() or ("" if example == "(none)" else example)
+    if not question:
+        st.info("Type a question or pick an example. Answers come only from the documents in the corpus.")
+        st.warning(DISCLAIMER)
+        return
+    k = copilot.default_sources(question) if count == "Auto" else int(count)
+    res = answer.answer(R, question, method, k=k, llm=load_llm(), allowed=allowed, spread=k >= 5)
+    _, calibrated = answer.threshold()
+    st.caption(f"Method: {method}. Sources: {k}" + (" (several, because the question asks about past events)" if count == "Auto" and k > 3 else "") +
+               ". The relevance check uses keyword overlap.")
+    if res["status"] == "no_guidance":
+        st.info(f"No guidance on this was found in the {docs_match} matching documents (best match score {res['score']:.1f}, needed {res['min_score']:.1f}). "
+                "Try different words, widen the filters, or search all documents.")
+        if res["passages"]:
+            with st.expander("Closest passages anyway (low relevance)"):
+                passage_cards(res["passages"])
+    else:
+        related = res["status"] == "related"
+        if related:
+            st.warning(f"No passage answers this directly (best match score {res['score']:.1f}, needed {res['min_score']:.1f}). "
+                       "The closest related passages are shown as background. Read them in full and check the rules that apply to your site.")
+        st.markdown("**Closest related passages**" if related else "**Answer**")
+        st.write(res["text"])
+        st.caption("Written by a language model from the sources below. Check it against the quoted sentences and the sources." if res["mode"] == "model"
+                   else "Sentences copied from the sources below, each tagged with its source number. Nothing is added.")
+        if res["mode"] == "model" and res["sentences"]:
+            with st.expander("Key sentences from the sources, quoted exactly"):
+                for sent in res["sentences"]:
+                    st.markdown(f"- {sent['text']} [{sent['source']}]")
+        if not calibrated and not related:
+            st.caption("The relevance threshold is the default, not yet calibrated on the benchmark.")
+        st.markdown("**Sources**")
+        passage_cards(res["passages"])
+    st.warning(DISCLAIMER)
+
+
+def replay_mode():
+    """Replay held-out 2026 hours."""
     model, scaler, features, medians, _ = load_model()
     sample = load_sample()
     st.caption("Replay of held-out 2026 hours the model never saw in training or tuning.")
     c1, c2 = st.columns(2)
-    site = c1.selectbox("Site", sorted(sample["site"].unique()))
+    site = c1.selectbox("Site", sorted(sample["site"].unique()), key="replay_site")
     names = ["All"] + copilot.CLASS_NAMES
-    truth = c2.selectbox("Show only moments where the observed worst class was", names)
+    truth = c2.selectbox("Show only moments where the observed worst class was", names, key="replay_truth")
     pool = sample[sample["site"] == site]
     if truth != "All":
         pool = pool[pool["y"] == names.index(truth) - 1]
@@ -120,50 +283,68 @@ def live_tab():
         st.info("No moments match this choice at this site. Try another class or site.")
         return
     stamps = pool["time"].sort_values().dt.strftime("%Y-%m-%d %H:%M").tolist()
-    when = st.selectbox("Moment", stamps)
+    when = st.selectbox("Moment", stamps, key="replay_moment")
     row = pool[pool["time"] == pd.Timestamp(when)].iloc[0]
-
     proba = model.predict_proba(scaler.transform(pd.DataFrame([row[features].astype(float)], columns=features)))[0]
     pred = int(np.argmax(proba))
     label = copilot.CLASS_NAMES[pred]
     risk_badge(label, float(proba[pred]))
-    left, right = st.columns([1, 1])
+    left, right = st.columns(2)
     with left:
         st.markdown("**Class probabilities**")
-        fig = px.bar(x=copilot.CLASS_NAMES, y=proba, color=copilot.CLASS_NAMES, color_discrete_map=COLOURS)
-        fig.update_layout(height=260, showlegend=False, margin=dict(l=10, r=10, t=10, b=10), yaxis_title="Probability", xaxis_title="")
-        fig.update_yaxes(range=[0, 1])
-        plot(fig)
+        plot(class_bars(proba))
         st.markdown(f"Observed worst class over the next 6 hours: **{copilot.CLASS_NAMES[int(row['y'])]}**. "
                     f"A no-model baseline that only reads the current conditions says **{copilot.CLASS_NAMES[int(row['y_persist'])]}**.")
     with right:
-        st.markdown("**Current conditions**")
-        shown = [(k, n, u) for k, n, u in CONDITIONS if k in row.index]
-        cols = st.columns(3)
-        for i, (k, n, u) in enumerate(shown):
-            cols[i % 3].metric(n, f"{row[k]:.1f} {u}")
-        st.caption(f"Limits used: Warning from {cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]['wind_warn']} m/s wind at 100 m or "
-                   f"{cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]['wave_warn']} m waves, Critical from "
-                   f"{cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]['wind_crit']} m/s or {cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]['wave_crit']} m.")
-
+        st.markdown("**Conditions at that hour**")
+        conditions_panel(row)
     drivers = explain.top_drivers(model, scaler, features, medians, row, pred)
     st.markdown(f"**What pushed the forecast towards {label}**")
     plot(drivers_chart(drivers))
 
-    st.divider()
-    st.subheader("Relevant safety guidance")
-    note = st.text_area("Technician note (optional)", placeholder="For example: crew transfer planned at 14:00 to the turbine")
-    R, method, available = load_search()
-    query = copilot.build_query(pred, list(drivers.index), note)
-    st.caption(f"Search text: {query}")
-    st.caption(f"Retrieval method: {method}" + ("" if len(available) > 1 else " (keyword search)"))
-    passages = R.top_chunks(method, query, k=3, core_only=False)
-    for i, c in enumerate(passages, 1):
-        with st.expander(f"{i}. {c.get('title', c['doc_id'])}", expanded=i == 1):
-            text = c["text"].replace("Â", "")
-            st.write(text if len(text) < 900 else text[:900].rsplit(" ", 1)[0] + " ...")
-            st.markdown(f"Source: [{c.get('source', 'link')}]({c['url']})")
-    st.warning(DISCLAIMER)
+
+def live_mode():
+    """Live conditions for every site, the model's call and the weather model's own six-hour outlook."""
+    model, scaler, features, medians, res = load_model()
+    sample = load_sample()
+    if st.button("Refresh live data", key="live_refresh"):
+        load_live.clear()
+    try:
+        df = load_live()
+        th = cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
+        tbl, rows, now = live.assess(df, model, scaler, features, res.get("feature_set", "base"), medians, th,
+                                       positions=live.site_positions(sample))
+    except live.LiveDataError as exc:
+        st.error(f"Live data is not available right now ({exc}). Switch to the replay mode to use the copilot on held-out hours.")
+        return
+    st.caption(f"Conditions at {now:%Y-%m-%d %H:%M} UTC from Open-Meteo weather and wave models. The model was trained on reanalysis data, "
+               "so live values carry a small shift that has not been measured. The model forecasts the worst class over the next 6 hours.")
+    show = tbl.assign(model=tbl["model_class"].map(dict(enumerate(copilot.CLASS_NAMES))),
+                        weather_forecast=tbl["forecast_class"].map(dict(enumerate(copilot.CLASS_NAMES))))
+    table_view = show[["site", "model", "p_critical", "weather_forecast", "wind_speed_100m", "wind_gusts_10m", "wave_height"]].round(2)
+    table(table_view.rename(columns={"p_critical": "P(Critical)", "wind_speed_100m": "wind 100m m/s", "wind_gusts_10m": "gusts m/s", "wave_height": "waves m"}))
+    order = tbl.sort_values(["model_class", "p_critical"], ascending=False)["site"].tolist()
+    site = st.selectbox("Site", order, key="live_site")
+    r = tbl[tbl["site"] == site].iloc[0]
+    pred = int(r["model_class"])
+    proba = np.array([r["p_normal"], r["p_warning"], r["p_critical"]])
+    risk_badge(copilot.CLASS_NAMES[pred], float(proba[pred]))
+    fc = r["forecast_class"]
+    if pd.notna(fc):
+        agree = int(fc) == pred
+        st.markdown(f"The weather model's own forecast for the next 6 hours crosses the limits for **{copilot.CLASS_NAMES[int(fc)]}**. "
+                    + ("It agrees with the model." if agree else "It differs from the model, so check both before acting."))
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Class probabilities**")
+        plot(class_bars(proba))
+    with right:
+        st.markdown("**Current conditions**")
+        conditions_panel(rows.loc[site])
+    plot(forecast_figure(df[df["site"] == site], now))
+    drivers = explain.top_drivers(model, scaler, features, medians, rows.loc[site], pred)
+    st.markdown(f"**What pushed the forecast towards {copilot.CLASS_NAMES[pred]}**")
+    plot(drivers_chart(drivers))
 
 
 def eda_tab():
@@ -271,18 +452,23 @@ def benchmark_tab():
 def main():
     """Page layout."""
     st.title("North Sea Offshore Operations Risk & Safety Copilot")
-    st.caption("Six-hour hazard forecast for eight North Sea sites, with cited UK HSE and MAIB guidance.")
+    st.caption("Six-hour hazard forecast for eight North Sea sites, with cited UK HSE, MAIB and industry guidance.")
     needed = [cfg.MODELS_DIR / "best_model.joblib", cfg.MODELS_DIR / "results.json", cfg.TEST_SAMPLE_PATH, cfg.CHUNKS_PATH]
     missing = [str(p.relative_to(cfg.ROOT)) for p in needed if not p.exists()]
     if missing:
         st.error("Missing files: " + ", ".join(missing))
         st.stop()
-    t1, t2, t3 = st.tabs(["Live Copilot", "Data & EDA", "Model Benchmarks"])
+    load_model()
+    t1, t2, t3, t4, t5 = st.tabs(["Live Forecast", "Safety Assistant", "Replay (to 10 Nov 2026)", "Data & EDA", "Model Benchmarks"])
     with t1:
-        live_tab()
+        live_mode()
     with t2:
-        eda_tab()
+        assistant_tab()
     with t3:
+        replay_mode()
+    with t4:
+        eda_tab()
+    with t5:
         benchmark_tab()
 
 

@@ -23,6 +23,9 @@ Usage:
     python src/train_models.py --features extended --out-dir models/extended
     python src/train_models.py --thresholds guide_default --out-dir models/sensitivity_guide_default
     python src/train_models.py --features extended --critical-weight 1.5
+
+Open-source credit: models and metrics come from scikit-learn (LogisticRegression, RandomForestClassifier,
+StandardScaler, f1_score) and XGBoost (XGBClassifier). The pipeline, split, selection rule and weighting are our own.
 """
 
 import argparse

@@ -101,6 +101,7 @@ def build(docs_path=None, out_path=None):
                     "doc_type": doc["doc_type"],
                     "title": doc["title"],
                     "url": doc["url"],
+                    "date": doc.get("date", ""),
                     "core": core,
                     "n_words": len(piece),
                     "text": chunk,

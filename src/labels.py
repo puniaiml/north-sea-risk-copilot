@@ -110,29 +110,50 @@ def cross_site_features(frames):
     return out
 
 
-def build(df, th=None, feature_set="base"):
-    """Features and labels for every site. Rows without a full feature history or target window are dropped.
+def site_features(df, feature_set="base"):
+    """Feature frame for every site on a strict hourly index, without targets. Returns {site: frame}.
 
     feature_set "base" uses each site's own recent weather. "extended" adds longer history, recent maxima,
     direction and steepness features, the site position, and summaries of the other sites at the same hour.
     Every feature uses only data from the current hour and earlier.
     """
-    th = th or cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
     extended = feature_set == "extended"
     frames = {site: regular(g.assign(site=site)) for site, g in df.groupby("site")}
     cross = cross_site_features(frames) if extended and len(frames) > 1 else {}
-    parts = []
+    out = {}
     for site, g in frames.items():
         g = add_features(g)
         if extended:
             g = add_extended_features(g)
             if site in cross:
                 g = g.join(cross[site])
-        g["y"], g["y_persist"] = targets(g, th)
         g["site"] = site
+        out[site] = g
+    return out
+
+
+def build(df, th=None, feature_set="base"):
+    """Features and labels for every site. Rows without a full feature history or target window are dropped."""
+    th = th or cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
+    parts = []
+    for site, g in site_features(df, feature_set).items():
+        g["y"], g["y_persist"] = targets(g, th)
         parts.append(g.reset_index())
     out = pd.concat(parts, ignore_index=True).dropna()
     return out[out["y"] >= 0].reset_index(drop=True)
+
+
+def live_features(df, features, feature_set="base", now=None):
+    """One row of model inputs per site for the hour `now` (default: the latest hour), using no later data.
+
+    Sites whose features are incomplete at that hour are left out. Returns a DataFrame indexed by site.
+    """
+    now = pd.Timestamp(now) if now is not None else df["time"].max()
+    rows = {}
+    for site, g in site_features(df[df["time"] <= now], feature_set).items():
+        if now in g.index and g.loc[now, features].notna().all():
+            rows[site] = g.loc[now, features].astype(float)
+    return pd.DataFrame(rows).T.rename_axis("site")[features] if rows else pd.DataFrame(columns=features)
 
 
 def feature_columns(d):

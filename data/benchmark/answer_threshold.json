@@ -1,0 +1,8 @@
+{
+  "min_score": 18.15,
+  "balanced_accuracy": 0.6964285714285714,
+  "answerable": 28,
+  "unanswerable": 12,
+  "answerable_median": 16.421368140669916,
+  "unanswerable_median": 12.75411257294909
+}
