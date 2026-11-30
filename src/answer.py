@@ -16,7 +16,6 @@ from pathlib import Path
 
 import numpy as np
 import requests
-from rank_bm25 import BM25Okapi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfg
@@ -40,14 +39,32 @@ def clean(text):
     return re.sub(r"\s+", " ", text.replace("Â", " ")).strip()
 
 
+def windows(text, size=260, step=130):
+    """Overlapping word-boundary excerpts of a run-on text, marked with ellipses. Tables and matrices extracted from
+    PDFs often have no sentence ends, so their key lines would otherwise be dropped."""
+    words, out, start = text.split(), [], 0
+    while start < len(words):
+        end, length = start, 0
+        while end < len(words) and length + len(words[end]) + 1 <= size:
+            length += len(words[end]) + 1
+            end += 1
+        out.append(("... " if start else "") + " ".join(words[start:end]) + (" ..." if end < len(words) else ""))
+        if end >= len(words):
+            break
+        start += max(1, len(" ".join(words[start:end]).split()) * step // size)
+    return out
+
+
 def split_sentences(text):
-    """Sentences of reasonable length that are mostly words."""
+    """Sentences of reasonable length that are mostly words. Run-on text over 350 characters is cut into excerpts."""
     out = []
     for s in SENTENCE_RE.split(clean(text)):
         s = s.strip()
         letters = sum(ch.isalpha() for ch in s)
         if 40 <= len(s) <= 350 and letters / max(len(s), 1) > 0.7:
             out.append(s)
+        elif len(s) > 350:
+            out.extend(w for w in windows(s) if sum(ch.isalpha() for ch in w) / len(w) > 0.6)
     return out
 
 
@@ -91,14 +108,21 @@ def threshold(path=None):
     return float(cfg.ANSWER_MIN_SCORE), False
 
 
+def sentence_scores(query, pool):
+    """Score each candidate by how many of the question's topic words it holds, shorter text first on ties.
+    BM25 inside a pool of a few sentences gives zero or negative weights, so a plain count is steadier."""
+    terms = content_terms(query)
+    return np.array([len(terms & content_terms(x["text"])) - 0.0005 * len(x["text"]) for x in pool])
+
+
 def best_sentences(query, passages, n=None):
     """The n sentences across the passages that best match the query, as dicts with their source number."""
     n = n or cfg.ANSWER_SENTENCES
     pool = [dict(source=i + 1, text=s, pos=j) for i, p in enumerate(passages) for j, s in enumerate(split_sentences(p["text"]))]
     if not pool:
         return []
-    scores = BM25Okapi([retrieval.tokenize(x["text"]) or ["_"] for x in pool]).get_scores(retrieval.tokenize(query))
-    keep = [pool[i] for i in np.argsort(-scores, kind="stable")[:n] if scores[i] > 0]
+    scores = sentence_scores(query, pool)
+    keep = [pool[i] for i in np.argsort(-scores, kind="stable")[:n] if scores[i] >= 1]
     return sorted(keep, key=lambda x: (x["source"], x["pos"]))
 
 
@@ -107,10 +131,10 @@ def best_sentence_per_source(query, passages):
     pool = [dict(source=i + 1, text=s, pos=j) for i, p in enumerate(passages) for j, s in enumerate(split_sentences(p["text"]))]
     if not pool:
         return []
-    scores = BM25Okapi([retrieval.tokenize(x["text"]) or ["_"] for x in pool]).get_scores(retrieval.tokenize(query))
+    scores = sentence_scores(query, pool)
     best = {}
     for x, sc in zip(pool, scores):
-        if sc > 0 and (x["source"] not in best or sc > best[x["source"]][0]):
+        if sc >= 1 and (x["source"] not in best or sc > best[x["source"]][0]):
             best[x["source"]] = (sc, x)
     return [best[k][1] for k in sorted(best)]
 
@@ -201,7 +225,7 @@ def answer(R, query, method, k=3, min_score=None, llm=None, allowed=None, spread
         res["status"] = "no_guidance"
         return res
     res["status"] = "answered" if strong else "related"
-    res["sentences"] = best_sentence_per_source(query, passages) if spread else best_sentences(query, passages)
+    res["sentences"] = best_sentence_per_source(query, passages) if spread or not strong else best_sentences(query, passages)
     if llm is not None and strong:
         try:
             text = llm(query, passages)

@@ -55,3 +55,26 @@ def test_manifest_needs_columns(tmp_path):
     p.write_text("file,title\na,b\n")
     with pytest.raises(SystemExit):
         am.add(p)
+
+
+class FakeResponse:
+    def __init__(self, status, content):
+        self.status_code, self.content = status, content
+
+
+def test_download_url_fetches_missing_file(setup, monkeypatch):
+    calls = []
+    monkeypatch.setattr(am.requests, "get", lambda url, **kw: calls.append(url) or FakeResponse(200, BODY.encode()))
+    with open(setup / "manifest.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=am.REQUIRED + ["download_url"])
+        w.writeheader()
+        w.writerow(dict(file="new.txt", title="New guidance", source="IMCA", doc_type="guidance", url="https://x/n", date="2018-02", download_url="https://x/new.txt"))
+    saved, skipped = am.add(setup / "manifest.csv")
+    assert saved == 1 and calls == ["https://x/new.txt"] and (setup / "new.txt").exists()
+
+
+def test_download_reports_non_pdf_and_http_errors(setup, monkeypatch):
+    monkeypatch.setattr(am.requests, "get", lambda url, **kw: FakeResponse(200, b"<html>login</html>"))
+    assert "not a PDF" in am.download("https://x/a.pdf", setup / "a.pdf") and not (setup / "a.pdf").exists()
+    monkeypatch.setattr(am.requests, "get", lambda url, **kw: FakeResponse(403, b""))
+    assert am.download("https://x/b.pdf", setup / "b.pdf") == "download failed: HTTP 403"

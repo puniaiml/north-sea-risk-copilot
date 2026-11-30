@@ -13,6 +13,9 @@ doc_type  guidance, regulation or standard. Anything except maib_report counts a
 url       the public page where the document is published. The app links to it as the citation.
 date      publication date as YYYY-MM-DD, or just the year. Take it from the publisher's page.
 
+An optional column download_url holds a direct link to the file. When the file is missing, the script
+downloads it into data/raw/manual from your own computer, so you need not save it by hand.
+
 Only add documents you are allowed to use. Keep the files themselves out of the repository (data/raw is ignored).
 After adding, run: python src/build_chunks.py, then python src/build_embeddings.py if you use dense search.
 
@@ -23,6 +26,8 @@ Usage:
 import csv
 import sys
 from pathlib import Path
+
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfg
@@ -41,6 +46,20 @@ def read_text(path):
     if suffix in (".txt", ".md"):
         return "\n".join(sc.clean(line) for line in path.read_text(encoding="utf-8", errors="ignore").splitlines() if line.strip()), False
     raise ValueError(f"unsupported file type {suffix}")
+
+
+def download(url, path):
+    """Download url to path. Returns an empty string on success, otherwise the reason it failed."""
+    try:
+        r = requests.get(url, timeout=60, headers={"User-Agent": "Mozilla/5.0 (compatible; CS5079-student-project)"})
+    except requests.RequestException as exc:
+        return f"download failed: {type(exc).__name__}"
+    if r.status_code != 200:
+        return f"download failed: HTTP {r.status_code}"
+    if path.suffix.lower() == ".pdf" and not r.content.startswith(b"%PDF"):
+        return "download is not a PDF (the site may require a login or a click-through)"
+    path.write_bytes(r.content)
+    return ""
 
 
 def add(manifest=None, folder=None):
@@ -62,6 +81,12 @@ def add(manifest=None, folder=None):
                 skipped.append((name, "already in corpus"))
                 continue
             path = folder / name
+            link = (row.get("download_url") or "").strip()
+            if not path.exists() and link:
+                reason = download(link, path)
+                if reason:
+                    skipped.append((name, reason))
+                    continue
             if not path.exists():
                 skipped.append((name, "file not found"))
                 continue

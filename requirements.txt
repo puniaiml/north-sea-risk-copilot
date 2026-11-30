@@ -7,4 +7,3 @@ xgboost
 joblib
 rank_bm25
 requests
-anthropic

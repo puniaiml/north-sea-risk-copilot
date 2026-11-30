@@ -188,3 +188,20 @@ def test_off_topic_question_has_no_guidance_even_with_common_words():
 def test_coverage_folds_plurals_and_ignores_question_words():
     hits, share = answer.coverage("when should crew transfers stop", [dict(text="The crew transfer must stop above the limit.")])
     assert hits == 3 and share == 1.0
+
+
+def test_related_gives_one_sentence_per_source_in_rank_order():
+    R = retriever()
+    res = answer.answer(R, "when to stop crew transfer in high waves", "bm25", k=2, min_score=1000.0)
+    assert res["status"] == "related"
+    assert [s["source"] for s in res["sentences"]] == sorted({s["source"] for s in res["sentences"]})
+    assert len({s["source"] for s in res["sentences"]}) == len(res["sentences"])
+
+
+def test_run_on_table_text_is_cut_into_excerpts_that_keep_numbers():
+    text = ("Capability matrix " * 10 + "Poor prevailing conditions = Average Wave Height >1.5 m/Sea State >3/Wind speed >10kts "
+            "Capability sub capabilities " * 6)
+    parts = answer.split_sentences(text)
+    assert len(parts) > 1 and all(len(p) < 340 for p in parts)
+    assert any("Average Wave Height >1.5 m" in p for p in parts)
+    assert all(p.startswith("... ") or p.startswith("Capability") for p in parts)
