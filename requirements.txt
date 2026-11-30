@@ -1,9 +1,9 @@
 streamlit
 plotly
-pandas
+pandas==3.1.1
 numpy
-scikit-learn
-xgboost
+scikit-learn==1.9.1
+xgboost==3.2.0
 joblib
 rank_bm25
 requests

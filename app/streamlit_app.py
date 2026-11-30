@@ -93,6 +93,16 @@ def load_search(all_documents=False, with_embeddings=False):
     return copilot.core_retriever(chunks, embeddings, encode, core_only=not all_documents)
 
 
+def shift_note():
+    """One sentence on the measured effect of forecast-model inputs, or a plain statement that it was not measured."""
+    shift = read_json(cfg.MODELS_DIR / "live_shift.json") if (cfg.MODELS_DIR / "live_shift.json").exists() else None
+    if not shift:
+        return "Live values come from forecast models, so a small shift from the training data exists and has not been measured."
+    r, f = shift["reanalysis_inputs"], shift["forecast_inputs"]
+    return (f"Measured on {shift['hours']:,} held-out site-hours with archived forecast inputs: macro-F1 {f['macro_f1']:.3f} against "
+            f"{r['macro_f1']:.3f} with reanalysis inputs, Critical recall {f['critical_recall']:.3f} against {r['critical_recall']:.3f}.")
+
+
 def risk_badge(label, prob):
     """Coloured banner for the predicted class."""
     st.markdown(
@@ -317,8 +327,8 @@ def live_mode():
     except live.LiveDataError as exc:
         st.error(f"Live data is not available right now ({exc}). Switch to the replay mode to use the copilot on held-out hours.")
         return
-    st.caption(f"Conditions at {now:%Y-%m-%d %H:%M} UTC from Open-Meteo weather and wave models. The model was trained on reanalysis data, "
-               "so live values carry a small shift that has not been measured. The model forecasts the worst class over the next 6 hours.")
+    st.caption(f"Conditions at {now:%Y-%m-%d %H:%M} UTC from Open-Meteo weather and wave models. The model was trained on reanalysis data. "
+               f"{shift_note()} The model forecasts the worst class over the next 6 hours.")
     show = tbl.assign(model=tbl["model_class"].map(dict(enumerate(copilot.CLASS_NAMES))),
                         weather_forecast=tbl["forecast_class"].map(dict(enumerate(copilot.CLASS_NAMES))))
     table_view = show[["site", "model", "p_critical", "weather_forecast", "wind_speed_100m", "wind_gusts_10m", "wave_height"]].round(2)
@@ -440,8 +450,7 @@ def benchmark_tab():
 
     st.subheader("Why this design")
     st.write("The forecast uses boosted trees because they scored highest on the validation year while meeting the size and speed limits, "
-             "and they beat a persistence baseline that assumes the next six hours look like now. Safety passages come from a hybrid of keyword "
-             "and embedding search so that exact terms and paraphrases both match.")
+             "and they beat a persistence baseline that assumes the next six hours look like now. Safety passages come from keyword (BM25) search, which scored best on our retrieval benchmark.")
     st.subheader("Limits")
     st.write("Limits are assumed operating thresholds from public sources, not any operator's own. Inputs are reanalysis values, not live forecasts or "
              "observations. The model predicts threshold crossings, not accidents. Warning is the weakest class, and most missed Critical hours are "

@@ -20,7 +20,7 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "notebooks" / "CS5079_T
 SOURCES = ["config", "collect_weather", "check_metocean", "diagnose_waves", "labels", "check_labels", "explain",
            "train_models", "bootstrap_ci", "scrape_corpus", "check_corpus", "build_chunks", "retrieval",
            "build_embeddings", "benchmark_retrieval", "mark_pool", "calibrate_answer_threshold", "answer",
-           "copilot", "live", "build_eda_summary", "add_manual_docs"]
+           "copilot", "live", "build_eda_summary", "add_manual_docs", "live_shift_check"]
 
 cells = []
 
@@ -160,6 +160,21 @@ The 2026 test year was looked at for the extended model and once more for the we
 """)
 code("""
 step(f"{sys.executable} src/bootstrap_ci.py --split test base=models/base extended=models/extended final=models", ["models/bootstrap_test.json"])
+""")
+md("""
+**Forecast inputs instead of reanalysis.** The live tab feeds the model forecast-model values, but it was trained on reanalysis. The next cell downloads archived forecast values for the 2026 test period from the Open-Meteo historical forecast API, builds the inputs with the same code and scores the model on the same labels. This turns the main live-mode limit into a number.
+""")
+code("""
+try:
+    step(f"{sys.executable} src/live_shift_check.py", ["models/live_shift.json"])
+except RuntimeError as exc:
+    print("Forecast comparison not run:", exc)
+shift_path = ROOT / "models/live_shift.json"
+if shift_path.exists():
+    shift = json.load(open(shift_path))
+    display(pd.DataFrame({k: {"macro_F1": shift[k]["macro_f1"], "Critical_recall": shift[k]["critical_recall"]}
+                          for k in ("reanalysis_inputs", "forecast_inputs")}).T.round(3))
+    display(pd.DataFrame(shift["input_bias"]).T.round(3))
 """)
 code("""
 cm = np.array(res["models"][res["winner"]]["cm_test"])
