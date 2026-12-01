@@ -12,6 +12,20 @@ models = res["models"]
 winner = res["winner"]
 pers = models["Persistence"]
 win = models[winner]
+LEGEND = ("Arrows compare with **If nothing changes**, a simple forecast that assumes the current wind and waves "
+          "stay the same for 6 hours.")
+
+
+def vs_baseline(diff, text, lower_is_better=False):
+    """Card arrow for our model against If nothing changes: green when ours is better, red when worse."""
+    good = diff < 0 if lower_is_better else diff > 0
+    return dict(delta=text, delta_arrow="up" if diff > 0 else "down" if diff < 0 else "off",
+                delta_color="gray" if diff == 0 else "green" if good else "red")
+
+
+def points(diff):
+    """A difference between two shares, in percentage points, as plain words."""
+    return f"{abs(diff) * 100:.1f} points {'better' if diff > 0 else 'worse' if diff < 0 else 'apart'}"
 
 st.caption(f"2026 test year, {res['split']['test']:,} site-hours, scored once after the model was chosen on "
            f"2025. Thresholds: '{res['threshold_set']}', features: '{res['feature_set']}'.")
@@ -27,15 +41,18 @@ if app_data.is_live():
         with st.container(horizontal=True):
             st.metric("Outcomes known", f"{s['scored']:,} :small[:gray[/ {s['logged']:,} logged]]", border=True,
                     help="Forecasts whose 6-hour window has passed, out of all live forecasts logged.")
-            st.metric("Accuracy", f"{s['accuracy']:.1%}", border=True,
-                    delta=f"{(s['accuracy'] - s['persist_accuracy']) * 100:+.1f} pp vs persistence",
-                    help="Share of forecasts whose class matched what happened.")
+            d = s["accuracy"] - s["persist_accuracy"]
+            st.metric("Accuracy", f"{s['accuracy']:.1%}", border=True, **vs_baseline(d, points(d)),
+                    help="Share of forecasts whose class matched what happened. "
+                         f"If nothing changes: {s['persist_accuracy']:.1%}.")
             st.metric("Critical caught", f"{s['critical_caught']:,} :small[:gray[/ {s['critical']:,}]]" if s["critical"]
                     else "None yet", border=True,
-                    delta=f"{s['critical_caught'] - s['critical_caught_persist']:+,} vs persistence" if s["critical"]
-                    else None,
-                    help="Hours that turned out Critical and were forecast Critical.")
-        st.caption(f"Forecasts from {s['first']:%d %b %H:%M} to {s['last']:%d %b %H:%M} UTC, each scored once its "
+                    **(vs_baseline(n := s["critical_caught"] - s["critical_caught_persist"],
+                                   f"{abs(n):,} {'more' if n > 0 else 'fewer' if n < 0 else 'same'}")
+                       if s["critical"] else {}),
+                    help="Hours that turned out Critical and were forecast Critical. "
+                         f"If nothing changes: {s['critical_caught_persist']:,}.")
+        st.caption(LEGEND + f" Forecasts from {s['first']:%d %b %H:%M} to {s['last']:%d %b %H:%M} UTC, each scored once its "
                 "6-hour window had passed, using Open-Meteo's later data for those hours.")
     else:
         st.info("No live forecast has a known outcome yet. Each forecast made in Live mode is logged and scored "
@@ -46,19 +63,25 @@ if app_data.is_live():
 
 with st.container(horizontal=True):
     st.metric(f"{winner} macro-F1", f"{win['test_macro_f1']:.3f}",
-              delta=f"{win['test_macro_f1'] - pers['test_macro_f1']:+.3f} vs persistence", border=True)
+              **vs_baseline(d := win["test_macro_f1"] - pers["test_macro_f1"],
+                            f"{abs(d):.3f} {'better' if d > 0 else 'worse'}"),
+              help=f"If nothing changes: {pers['test_macro_f1']:.3f}.", border=True)
     st.metric(f"{winner} Critical recall", f"{win['test_crit_recall']:.1%}",
-              delta=f"{win['test_crit_recall'] - pers['test_crit_recall']:+.1%} vs persistence", border=True)
+              **vs_baseline(d := win["test_crit_recall"] - pers["test_crit_recall"], points(d)),
+              help=f"If nothing changes: {pers['test_crit_recall']:.1%}.", border=True)
     missed = res["errors"]["missed_critical"]
     critical = sum(win["cm_test"][2])  # bottom row of the confusion matrix: actually Critical
-    fewer = missed - sum(pers["cm_test"][2][:2])
+    missed_persist = sum(pers["cm_test"][2][:2])
+    n = missed - missed_persist
     st.metric("Missed Critical hours", f"{missed:,} :small[:gray[/ {critical:,}]]",
-              delta=f"{fewer:+,} vs persistence", delta_color="inverse", border=True,
-              help=f"Out of {critical:,} hours that were actually Critical. Forecast lower: "
+              **vs_baseline(n, f"{abs(n):,} {'fewer' if n < 0 else 'more'}", lower_is_better=True), border=True,
+              help=f"Out of {critical:,} hours that were actually Critical. If nothing changes: {missed_persist:,}. "
+                   "Forecast lower: "
                    + ", ".join(f"{v:,} as {k}" for k, v in res["errors"]["missed_predicted_as"].items())
                    + ". Hours are counted at each of the eight sites and overlap, so one storm can count many times.")
     st.metric("Prediction time", f"{win['latency_ms']:.1f} ms", border=True,
               help=f"Average time to forecast one location at one hour, on a single CPU thread. Model size {win['size_mb']:.1f} MB.")
+st.caption(LEGEND)
 
 st.subheader("All models")
 table = pd.DataFrame([
