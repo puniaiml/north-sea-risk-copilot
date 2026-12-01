@@ -88,7 +88,7 @@ def features_at(raw, hour, feature_set, features, th):
     Later hours are removed first, so only data up to the hour is used, as in training.
     """
     raw = raw[raw["time"] <= hour]
-    d = pd.concat([g.reset_index() for g in labels.features(raw, feature_set).values()], ignore_index=True)
+    d = pd.concat([g.reset_index() for g in labels.site_features(raw, feature_set).values()], ignore_index=True)
     d = d[d["time"] == hour].dropna(subset=list(features))
     d["y_persist"] = labels.label_from(d[th["wind_col"]].to_numpy(), d["wave_height"].to_numpy(), th)
     d["y"] = np.nan
