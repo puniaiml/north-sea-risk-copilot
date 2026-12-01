@@ -8,3 +8,5 @@ data/raw/*.csv
 data/raw/*.jsonl
 !data/raw/collection_log.csv
 models/**/candidates/
+data/raw/manual/*.pdf
+data/raw/live_shift/

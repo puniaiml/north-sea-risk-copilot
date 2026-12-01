@@ -14,6 +14,9 @@ Use --split val to choose between models and --split test to report the final re
 Usage:
     python src/bootstrap_ci.py --split val base=models extended=models/extended
     python src/bootstrap_ci.py --split test base=models extended=models/extended xgb_base=models:XGBoost rf_base=models:RandomForest
+
+Open-source credit: the day-block (moving block) bootstrap idea follows standard descriptions of block
+bootstrapping for correlated data. The implementation is our own, using NumPy and scikit-learn metrics.
 """
 
 import argparse

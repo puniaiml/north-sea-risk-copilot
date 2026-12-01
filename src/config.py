@@ -124,3 +124,26 @@ EMBEDDINGS_PATH = PROCESSED_DIR / "embeddings.npy"
 POOL_TOP = 5
 RRF_K = 60
 RRF_DEPTH = 100
+
+EDA_DIR = PROCESSED_DIR / "eda"
+
+ATM_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+MAR_FORECAST_URL = "https://marine-api.open-meteo.com/v1/marine"
+LIVE_PAST_DAYS = 3
+LIVE_FORECAST_DAYS = 2
+LIVE_CACHE_S = 900
+
+ANSWER_MIN_SCORE = 6.0
+ANSWER_THRESHOLD_PATH = BENCH_DIR / "answer_threshold.json"
+RELATED_MIN_TERMS = 2
+RELATED_MIN_SHARE = 0.4
+ANSWER_SENTENCES = 3
+LLM_MODEL = "claude-haiku-5-5"
+LLM_MAX_TOKENS = 350
+
+MANUAL_DIR = RAW_DIR / "manual"
+MANUAL_MANIFEST = MANUAL_DIR / "manifest.csv"
+
+LLM_BASE_URL = "https://api.groq.com/openai/v1"
+LLM_CHAT_MODEL = "llama-3.3-70b-versatile"
+LLM_TIMEOUT_S = 40

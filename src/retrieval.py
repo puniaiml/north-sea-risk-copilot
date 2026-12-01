@@ -7,6 +7,10 @@ hybrid  reciprocal rank fusion of the BM25 and dense rankings
 Each retriever ranks chunks. docs() turns a chunk ranking into a ranking of unique
 documents, which is what the benchmark scores. top_chunks() returns the best chunk of
 each of the top documents, which is what the app shows as cited passages.
+
+Open-source credit: BM25 uses the rank_bm25 package (BM25Okapi, https://github.com/dorianbrown/rank_bm25).
+Dense vectors come from the sentence-transformers library with the all-MiniLM-L6-v2 model. Reciprocal rank
+fusion follows Cormack, Clarke and Buettcher (2009), score = sum of 1/(k + rank). The code around them is our own.
 """
 
 import json
@@ -75,11 +79,13 @@ class Retrievers:
                 score[int(idx)] = score.get(int(idx), 0.0) + 1.0 / (self.rrf_k + pos + 1)
         return np.array(sorted(score, key=score.get, reverse=True))
 
-    def rank(self, method, query, core_only=False):
-        """Chunk indices for the chosen method, optionally limited to core offshore documents."""
+    def rank(self, method, query, core_only=False, allowed=None):
+        """Chunk indices for the chosen method, optionally limited to core documents and to an allowed-chunk mask."""
         ranked = {"bm25": self.bm25_rank, "dense": self.dense_rank, "hybrid": self.hybrid_rank}[method](query)
         if core_only:
             ranked = ranked[self.core[ranked]]
+        if allowed is not None:
+            ranked = ranked[np.asarray(allowed, dtype=bool)[ranked]]
         return ranked
 
     def docs(self, method, query, core_only=False):
@@ -92,10 +98,10 @@ class Retrievers:
                 out.append(d)
         return out
 
-    def top_chunks(self, method, query, k=3, core_only=False):
+    def top_chunks(self, method, query, k=3, core_only=False, allowed=None):
         """The best chunk of each of the top k documents, in ranked order."""
         seen, out = set(), []
-        for i in self.rank(method, query, core_only):
+        for i in self.rank(method, query, core_only, allowed):
             c = self.chunks[int(i)]
             if c["doc_id"] not in seen:
                 seen.add(c["doc_id"])
