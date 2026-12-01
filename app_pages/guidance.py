@@ -4,7 +4,7 @@ import app_core as core
 import app_data
 import retrieval
 
-METHODS = {"hybrid": "Hybrid", "bm25": "BM25 keywords", "dense": "Dense (MiniLM)"}
+METHODS = {"bm25": "BM25 keywords", "dense": "Dense (MiniLM)", "hybrid": "Hybrid"}  # BM25 first: best in the benchmark
 
 
 def use_suggestion():
@@ -32,7 +32,7 @@ if pred == 0:
 with st.container(horizontal=True, vertical_alignment="bottom"):
     st.text_input("Search the HSE and MAIB corpus", key="query", icon=":material/search:",
                   placeholder="for example: crew transfer in heavy swell", width=560, persist_state="session")
-    st.segmented_control("Method", list(METHODS), key="method", default="hybrid", required=True,
+    st.segmented_control("Method", list(METHODS), key="method", default="bm25", required=True,
                          format_func=METHODS.get, persist_state="session")
     st.toggle("Offshore documents only", key="core_only", value=True, persist_state="session",
               help="Search only documents flagged as offshore operations, as in the retrieval benchmark.")
