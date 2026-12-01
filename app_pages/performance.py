@@ -5,6 +5,7 @@ import streamlit as st
 import app_core as core
 import app_data
 import config as cfg
+import live_data
 
 res = app_data.artifacts().results
 models = res["models"]
@@ -14,6 +15,34 @@ win = models[winner]
 
 st.caption(f"2026 test year, {res['split']['test']:,} site-hours, scored once after the model was chosen on "
            f"2025. Thresholds: '{res['threshold_set']}', features: '{res['feature_set']}'.")
+if app_data.is_live():
+    st.info("These scores are from the 2026 test year. Live mode feeds our model readings from Open-Meteo's live weather data "
+            "rather than the archive it was trained on, so live accuracy may differ. Live results so far are as below: ", 
+            icon=":material/info:")
+    
+    st.subheader("Live forecasts")
+    live_log = live_data.log_summary(live_data.read_log())
+    if live_log:
+        s = live_log
+        with st.container(horizontal=True):
+            st.metric("Outcomes known", f"{s['scored']:,} :small[:gray[/ {s['logged']:,} logged]]", border=True,
+                    help="Forecasts whose 6-hour window has passed, out of all live forecasts logged.")
+            st.metric("Accuracy", f"{s['accuracy']:.1%}", border=True,
+                    delta=f"{(s['accuracy'] - s['persist_accuracy']) * 100:+.1f} pp vs persistence",
+                    help="Share of forecasts whose class matched what happened.")
+            st.metric("Critical caught", f"{s['critical_caught']:,} :small[:gray[/ {s['critical']:,}]]" if s["critical"]
+                    else "None yet", border=True,
+                    delta=f"{s['critical_caught'] - s['critical_caught_persist']:+,} vs persistence" if s["critical"]
+                    else None,
+                    help="Hours that turned out Critical and were forecast Critical.")
+        st.caption(f"Forecasts from {s['first']:%d %b %H:%M} to {s['last']:%d %b %H:%M} UTC, each scored once its "
+                "6-hour window had passed, using Open-Meteo's later data for those hours.")
+    else:
+        st.info("No live forecast has a known outcome yet. Each forecast made in Live mode is logged and scored "
+                "once its 6-hour window has passed.", icon=":material/schedule:")
+
+    st.subheader("Test Results")
+
 
 with st.container(horizontal=True):
     st.metric(f"{winner} macro-F1", f"{win['test_macro_f1']:.3f}",

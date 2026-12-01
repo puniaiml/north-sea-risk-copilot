@@ -12,6 +12,8 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 import app_core as core  # noqa: E402
 import app_data  # noqa: E402
+import config as cfg  # noqa: E402
+import live_data  # noqa: E402
 
 st.set_page_config(page_title="North Sea Risk Advisory Copilot", page_icon=":material/waves:", layout="wide")
 
@@ -33,13 +35,41 @@ page = st.navigation(
 )
 
 df = app_data.sample()
+MODES = ["Test replay", "Live"]
 
 with st.sidebar:
     st.header("North Sea Risk Advisory Copilot")
+    st.segmented_control("Data", MODES, key="mode", default=MODES[0], required=True, persist_state="session",
+                         help="Test replay: saved hours from the 2026 test year, with known outcomes. "
+                              "Live: the latest complete hour from Open-Meteo.")
+    live = None
+    if st.session_state.mode == "Live":
+        try:
+            live = app_data.live()
+        except live_data.LiveDataError as exc:
+            st.error(f"{exc} Showing test replay instead.", icon=":material/cloud_off:")
+
     sites = sorted(df["site"].unique())
     if "site" not in st.session_state:
         st.session_state.site = sites[0]
     st.selectbox("Location", sites, key="site", format_func=core.site_label, persist_state="session")
+    if live and st.session_state.site not in set(live["rows"]["site"]):
+        st.warning("Live data for this location is incomplete. Showing test replay instead.")
+        live = None
+
+if live:
+    with st.sidebar:
+        st.session_state.view = dict(time=live["hour"].strftime("%Y-%m-%d %H:%M"), source=live["source"])
+        st.caption(f"Latest complete hour: **{core.time_label(live['hour'])} UTC**. Fetched from "
+                   f"[Open-Meteo](https://open-meteo.com) at {live['fetched']:%H:%M} UTC and refreshed every "
+                   f"{cfg.LIVE_CACHE_S // 60} minutes.")
+        st.button("Refresh now", icon=":material/refresh:", type="tertiary", on_click=app_data.live.clear)
+        if live["log_error"]:
+            st.caption(f":material/warning: {live['log_error']}")
+    page.run()
+    st.stop()
+
+with st.sidebar:
     site_rows = df[df["site"] == st.session_state.site]
     masks = core.outcome_masks(site_rows)
     # Set on every run, or the closed dropdown keeps the previous location's count.
@@ -62,5 +92,6 @@ with st.sidebar:
                  help="Defaults to the latest hour in the sample for this site.")
     st.caption(f"{len(options)} of {len(site_rows)} sampled hours. "
                "The model never saw 2026 during training or selection.")
+    st.session_state.view = dict(time=st.session_state.time, source=app_data.TEST)
 
 page.run()

@@ -13,7 +13,7 @@ def use_suggestion():
         st.session_state.query = st.session_state.suggestion
 
 
-f = app_data.forecast(st.session_state.site, st.session_state.time)
+f = app_data.current()
 pred, hazard = f["pred"], f["hazard"]
 auto = f["query"] or ""
 
@@ -22,7 +22,7 @@ if st.session_state.get("query_auto") != auto or "query" not in st.session_state
     st.session_state.query_auto = auto
     st.session_state.query = auto
 
-st.caption(f"{core.site_label(st.session_state.site)} · {core.time_label(st.session_state.time)} · forecast "
+st.caption(f"{core.site_label(st.session_state.site)} · {core.time_label(f["row"]["time"])}{" UTC · live" if app_data.is_live() else ""} · forecast "
            f"**{core.CLASS_NAMES[pred]}**" + (f", driven mainly by {'waves' if hazard == 'wave' else 'wind'}" if pred > 0 else ""))
 
 if pred == 0:

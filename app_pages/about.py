@@ -30,9 +30,11 @@ CS5079 Applied AI at the University of Aberdeen.
   operation.
 """ + (f"""- With the looser '{sens['threshold_set']}' thresholds the chosen model changes to {sens['winner']},
   so results depend on this choice.
-""" if sens else "") + """- The model learns from reanalysis data, not live forecasts, so a live forecast would carry extra error.
+""" if sens else "") + """- The model learns from reanalysis data. Live mode feeds it Open-Meteo's forecast models instead, so live
+  forecasts may be less accurate than the test scores.
 - Site coordinates are approximate, and nearby points share one coarse wave grid cell.
-- The app replays a sample of 400 hours per site from 2026; it is not connected to live data.
+- Test replay uses a sample of 400 hours per site from 2026. Live mode forecasts the latest complete hour
+  from Open-Meteo, and its outcome is only known 6 hours later.
 - Retrieved passages are pointers to the source documents and do not replace them.
 
 **Decision support for coursework only. Not for operational use.**

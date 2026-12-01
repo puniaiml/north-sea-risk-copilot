@@ -9,7 +9,8 @@ import app_data
 art = app_data.artifacts()
 th = art.thresholds
 horizon = art.results["horizon_hours"]
-f = app_data.forecast(st.session_state.site, st.session_state.time)
+f = app_data.current()
+live = app_data.is_live()
 row, pred = f["row"], f["pred"]
 probs = [float(row["p_normal"]), float(row["p_warning"]), float(row["p_critical"])]
 BADGE = ["green", "orange", "red"]
@@ -34,8 +35,8 @@ def pick_site_from_map():
 
 
 # st.title("Offshore operations risk advisory", anchor=False)
-st.caption(f"{core.site_label(row['site'])} · {core.time_label(row['time'])} · worst conditions from the "
-           f"next hour to {horizon} hours ahead")
+st.caption(f"{core.site_label(row['site'])} · {core.time_label(row['time'])}{' UTC · live' if live else ''} · "
+           f"worst conditions from the next hour to {horizon} hours ahead")
 
 top_left, map_right = st.columns([3, 2], gap="large")
 
@@ -51,10 +52,14 @@ with top_left:
             st.badge(core.CLASS_NAMES[p], icon=ICON[p], color=BADGE[p])
             st.caption(f"Persistence baseline: current level carried forward {horizon} hours")
         with st.container(border=True):
-            y = int(row["y"])
             st.markdown("**What actually happened**")
-            st.badge(core.CLASS_NAMES[y], icon=ICON[y], color=BADGE[y])
-            st.caption("Model correct" if pred == y else "Model wrong")
+            if pd.isna(row["y"]):
+                st.badge("Pending", icon=":material/schedule:", color="gray")
+                st.caption(f"Known after {row['time'] + pd.Timedelta(hours=horizon):%H:%M} UTC")
+            else:
+                y = int(row["y"])
+                st.badge(core.CLASS_NAMES[y], icon=ICON[y], color=BADGE[y])
+                st.caption("Model correct" if pred == y else "Model wrong")
 
     limits = (f"{th['wind_crit']} m/s wind or {th['wave_crit']} m waves" if pred == 2
               else f"{th['wind_warn']} m/s wind or {th['wave_warn']} m waves")
@@ -78,8 +83,7 @@ with top_left:
 
 with map_right:
     # st.subheader("Regional picture")
-    hour_rows = app_data.sample()
-    hour_rows = hour_rows[hour_rows["time"] == row["time"]]
+    hour_rows = app_data.hour_rows()
     sites = core.sites_frame(row["site"], hour_rows, dark=st.context.theme.type == "dark")
     deck = pdk.Deck(
         map_style=None,

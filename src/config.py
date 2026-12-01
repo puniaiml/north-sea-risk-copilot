@@ -106,6 +106,13 @@ MAX_SIZE_MB = 50
 MAX_LATENCY_MS = 50
 RECALL_TOLERANCE = 0.03
 
+# Live mode: the last LIVE_PAST_DAYS days from the Open-Meteo forecast and marine APIs, kept for LIVE_CACHE_S.
+LIVE_ATM_URL = "https://api.open-meteo.com/v1/forecast"
+LIVE_PAST_DAYS = 2
+LIVE_CACHE_S = 1800
+LIVE_TIMEOUT_S = 20
+LIVE_LOG_PATH = ROOT / "data" / "live" / "forecast_log.csv"
+
 # Searches suggested on the Safety guidance page. Kept apart from the benchmark data.
 SUGGESTIONS_PATH = ROOT / "data" / "safety_guidance_suggestions.csv"
 BENCH_DIR = ROOT / "data" / "benchmark"

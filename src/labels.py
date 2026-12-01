@@ -110,24 +110,32 @@ def cross_site_features(frames):
     return out
 
 
-def build(df, th=None, feature_set="base"):
-    """Features and labels for every site. Rows without a full feature history or target window are dropped.
+def features(df, feature_set="base"):
+    """Regular hourly frame with features for each site, keyed by site, before labels are added.
 
     feature_set "base" uses each site's own recent weather. "extended" adds longer history, recent maxima,
     direction and steepness features, the site position, and summaries of the other sites at the same hour.
-    Every feature uses only data from the current hour and earlier.
+    Every feature uses only data from the current hour and earlier. The live app uses this directly.
     """
-    th = th or cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
     extended = feature_set == "extended"
     frames = {site: regular(g.assign(site=site)) for site, g in df.groupby("site")}
     cross = cross_site_features(frames) if extended and len(frames) > 1 else {}
-    parts = []
+    out = {}
     for site, g in frames.items():
         g = add_features(g)
         if extended:
             g = add_extended_features(g)
             if site in cross:
                 g = g.join(cross[site])
+        out[site] = g
+    return out
+
+
+def build(df, th=None, feature_set="base"):
+    """Features and labels for every site. Rows without a full feature history or target window are dropped."""
+    th = th or cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]
+    parts = []
+    for site, g in features(df, feature_set).items():
         g["y"], g["y_persist"] = targets(g, th)
         g["site"] = site
         parts.append(g.reset_index())
