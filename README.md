@@ -4,6 +4,9 @@ CS5079 Applied AI, CA1 Task 1 (University of Aberdeen). Forecasts hazardous Nort
 
 Weather and sea-state data: Open-Meteo (https://open-meteo.com), used under their free non-commercial terms with attribution.
 
+## Deployment link:
+North Sea Risk Assessment Copilot link: (https://north-sea-risk-copilot.streamlit.com)
+
 ## Setup
 
 Python 3.11 recommended.
@@ -38,13 +41,14 @@ pip install -r requirements-dev.txt
 12. `python src/bootstrap_ci.py --split val base=models extended=models/extended` compares models with day-block bootstrap confidence intervals and paired differences. Use `--split val` to choose between models and `--split test` for the final report. A spec can pick a candidate, for example `rf=models:RandomForest`.
 
 13. `python src/build_eda_summary.py` condenses the weather file into small tables under `data/processed/eda` for the app's data tab. Commit that folder.
+
 14. `python src/calibrate_answer_threshold.py` uses the marked benchmark to choose the BM25 score below which the app says "no guidance found" (answerable versus unanswerable queries) and writes `data/benchmark/answer_threshold.json`. Run it after the benchmark and commit the file. Without it the app uses the default in `config.py` and says so.
-15. `streamlit run app/streamlit_app.py` starts the app with five tabs. Live Forecast fetches the latest hours and the forecast for all 8 sites from the Open-Meteo forecast and marine APIs (no key), builds the model inputs with the same code as training, and shows the model's call next to the weather model's own six-hour outlook. Safety Assistant answers questions from the corpus with sources, filters by document type and year, a scope switch between offshore-focused and all documents, a search method selector (keyword, embedding, hybrid; the embedding options need `torch` and `sentence-transformers`, and the app falls back to keyword search with a notice when they are missing), a source count that rises to six for questions about past incidents, and a "no guidance found" reply when nothing relevant exists. Replay (to 10 Nov 2026) replays held-out data. Data & EDA and Model Benchmarks show the evidence.
-16. Growing the corpus with documents you download yourself: put the files in `data/raw/manual/`, copy `data/manual_manifest_template.csv` to `data/raw/manual/manifest.csv`, fill in the real dates from each publisher's page (an optional `download_url` column lets the script download the file itself), then run `python src/add_manual_docs.py`, `python src/build_chunks.py` and, if you use dense search, `python src/build_embeddings.py`. Only add documents you are allowed to use and do not commit the files. The retrieval benchmark in `data/benchmark/` was marked on the original corpus, so do not rerun `evaluate` after adding documents. Report it as measured on the original corpus.
 
-17. `python src/live_shift_check.py` downloads archived forecast-model values for the 2026 test period (Open-Meteo historical forecast API, cached in `data/raw/live_shift/`), builds the model inputs from them and scores the model on the same labels as the reanalysis test. It writes `models/live_shift.json`, which the Live tab quotes. Commit that file.
+15. Growing the corpus with documents you download yourself: put the files in `data/raw/manual/`, copy `data/manual_manifest_template.csv` to `data/raw/manual/manifest.csv`, fill in the real dates from each publisher's page (an optional `download_url` column lets the script download the file itself), then run `python src/add_manual_docs.py`, `python src/build_chunks.py` and, if you use dense search, `python src/build_embeddings.py`. Only add documents you are allowed to use and do not commit the files. The retrieval benchmark in `data/benchmark/` was marked on the original corpus, so do not rerun `evaluate` after adding documents. Report it as measured on the original corpus.
 
-18. `streamlit run app.py` starts the copilot. The **Data** switch in the sidebar picks the mode:
+16. `python src/live_shift_check.py` downloads archived forecast-model values for the 2026 test period (Open-Meteo historical forecast API, cached in `data/raw/live_shift/`), builds the model inputs from them and scores the model on the same labels as the reanalysis test. It writes `models/live_shift.json`, which the Live tab quotes. Commit that file.
+
+17. `streamlit run app.py` starts the copilot. The **Data** switch in the sidebar picks the mode:
     - **Test replay** replays the 2026 test sample in `data/processed/test_sample.csv` with the deployed model in `models/`. It needs no network apart from downloading MiniLM from Hugging Face the first time the Safety guidance page opens.
     - **Live** fetches the last 2 days for all eight sites from the Open-Meteo forecast and marine APIs (no key needed), builds the same features as training and forecasts the latest complete hour. Data is cached for 30 minutes and is not added to any training or test file. Each live forecast is appended to `data/live/forecast_log.csv` and scored once its 6-hour window has passed; the Model performance page summarises it. If Open-Meteo cannot be reached, the app says so and shows test replay. The live code is in `src/live_data.py` (tested in `tests/test_live_data.py`).
 
@@ -55,17 +59,10 @@ pip install -r requirements-dev.txt
     - **About**: method, data sources and limitations.
 
     The app logic is in `src/app_core.py` (tested in `tests/test_app_core.py`), cached loaders in `src/app_data.py` and the pages in `app_pages/`. `requirements.txt` lists only what the app needs, for deployment.
-
-More steps are added as the project progresses.
+ 
 
 Live mode limits: the model was trained on reanalysis data and live values come from forecast models, so a small shift exists. Run step 17 to measure it. The site position features are set to their training values.
-
-Optional written answers: with no key, answers are extractive (sentences copied from the sources, tagged with source numbers). To have a language model write the answer from the same passages, set one of these as environment variables or Streamlit secrets. `ANTHROPIC_API_KEY` uses the Anthropic API (paid). `LLM_API_KEY` uses any OpenAI-compatible endpoint, for example the free tier of Groq: create a key in the Groq console without a card, then set `LLM_API_KEY`, and optionally `LLM_BASE_URL` (default `https://api.groq.com/openai/v1`) and `LLM_MODEL` (default `llama-3.3-70b-versatile`; check the provider's current model list). To run a model on your own computer instead, install Ollama, pull a small instruct model, and set `LLM_BASE_URL=http://localhost:11434/v1`, `LLM_API_KEY=ollama`, `LLM_MODEL=<model name>` and `LLM_TIMEOUT=120`. Nothing leaves the machine, but answers are slower and the model is weaker. Free tiers change and may use prompts for service improvement, so read the provider's terms. The model's text is used only if it cites real sources, otherwise the extractive answer is shown. Check the course rules on AI use before enabling it.
-
-## Deploy on Streamlit Cloud
-
-Push the repo to GitHub, create an app at https://share.streamlit.io, choose the repo, branch `main` and main file `app/streamlit_app.py`, and set Python 3.11 under advanced settings. `requirements.txt` holds only what the app needs. The benchmark chose keyword search, so the app does not need torch or the embedding model, which keeps the install small and the start fast. If a later benchmark picks dense or hybrid search, add `--extra-index-url https://download.pytorch.org/whl/cpu`, `torch` and `sentence-transformers` to `requirements.txt`. In Streamlit Cloud settings open Secrets to add `ANTHROPIC_API_KEY = "..."` only if you enable written answers. The app needs these committed files: `models/best_model.joblib`, `scaler.joblib`, `features.joblib`, `feature_medians.joblib`, `results.json`, `data/processed/chunks.jsonl`, `embeddings.npy`, `test_sample.csv` and `data/processed/eda/` and `data/benchmark/` results (`retrieval_results.json`, `answer_threshold.json`).
-
+ 
 ## Notes
 
 - Site coordinates in `src/config.py` are approximate. Sites must be offshore and at least 50 km apart.
