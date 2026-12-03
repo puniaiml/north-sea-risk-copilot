@@ -11,8 +11,6 @@ collection for the report.
 Usage:
     python src/collect_weather.py
     python src/collect_weather.py --sites EOWDC Seagreen --first-year 2025
-
-Open-source credit: requests is used for HTTP calls. The request code, resume logic and logging are our own.
 """
 
 import argparse
@@ -127,7 +125,9 @@ def collect(sites=None, first_year=cfg.FIRST_YEAR):
 
 def main():
     """Parse command line options and run the collection."""
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p = argparse.ArgumentParser(
+        description="Collect hourly weather and sea-state data for North Sea wind sites."
+    )
     p.add_argument("--sites", nargs="*", help="subset of site names from config.SITES")
     p.add_argument("--first-year", type=int, default=cfg.FIRST_YEAR)
     args = p.parse_args()
