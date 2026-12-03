@@ -106,6 +106,15 @@ MAX_SIZE_MB = 50
 MAX_LATENCY_MS = 50
 RECALL_TOLERANCE = 0.03
 
+# Live mode: the last LIVE_PAST_DAYS days from the Open-Meteo forecast and marine APIs, kept for LIVE_CACHE_S.
+LIVE_ATM_URL = "https://api.open-meteo.com/v1/forecast"
+LIVE_PAST_DAYS = 2
+LIVE_CACHE_S = 1800
+LIVE_TIMEOUT_S = 20
+LIVE_LOG_PATH = ROOT / "data" / "live" / "forecast_log.csv"
+
+# Searches suggested on the Safety guidance page. Kept apart from the benchmark data.
+SUGGESTIONS_PATH = ROOT / "data" / "safety_guidance_suggestions.csv"
 BENCH_DIR = ROOT / "data" / "benchmark"
 QUERIES_PATH = BENCH_DIR / "queries.csv"
 POOL_PATH = BENCH_DIR / "pool.csv"
@@ -115,3 +124,24 @@ EMBEDDINGS_PATH = PROCESSED_DIR / "embeddings.npy"
 POOL_TOP = 5
 RRF_K = 60
 RRF_DEPTH = 100
+
+EDA_DIR = PROCESSED_DIR / "eda"
+
+ATM_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+MAR_FORECAST_URL = "https://marine-api.open-meteo.com/v1/marine"
+LIVE_FORECAST_DAYS = 2
+
+ANSWER_MIN_SCORE = 6.0
+ANSWER_THRESHOLD_PATH = BENCH_DIR / "answer_threshold.json"
+RELATED_MIN_TERMS = 2
+RELATED_MIN_SHARE = 0.4
+ANSWER_SENTENCES = 3
+LLM_MODEL = "claude-haiku-5-5"
+LLM_MAX_TOKENS = 350
+
+MANUAL_DIR = RAW_DIR / "manual"
+MANUAL_MANIFEST = MANUAL_DIR / "manifest.csv"
+
+LLM_BASE_URL = "https://api.groq.com/openai/v1"
+LLM_CHAT_MODEL = "llama-3.3-70b-versatile"
+LLM_TIMEOUT_S = 40
