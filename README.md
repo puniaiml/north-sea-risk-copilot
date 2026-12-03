@@ -61,7 +61,7 @@ pip install -r requirements-dev.txt
     The app logic is in `src/app_core.py` (tested in `tests/test_app_core.py`), cached loaders in `src/app_data.py` and the pages in `app_pages/`. `requirements.txt` lists only what the app needs, for deployment.
  
 
-Live mode limits: the model was trained on reanalysis data and live values come from forecast models, so a small shift exists. Run step 17 to measure it. The site position features are set to their training values.
+Live mode limits: the model was trained on reanalysis data and live values come from forecast models, so a small shift exists. Run step 16 to measure it. The site position features are set to their training values.
  
 ## Notes
 
