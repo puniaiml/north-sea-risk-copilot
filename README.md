@@ -5,7 +5,7 @@ CS5079 Applied AI, CA1 Task 1 (University of Aberdeen). Forecasts hazardous Nort
 Weather and sea-state data: Open-Meteo (https://open-meteo.com), used under their free non-commercial terms with attribution.
 
 ## Deployment link:
-North Sea Risk Assessment Copilot link: (https://north-sea-risk-copilot.streamlit.com)
+North Sea Risk Assessment Copilot link: (https://north-sea-risk-copilot.streamlit.app)
 
 ## Setup
 
