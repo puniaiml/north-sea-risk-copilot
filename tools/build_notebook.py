@@ -20,7 +20,7 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "notebooks" / "CS5079_T
 SOURCES = ["config", "collect_weather", "check_metocean", "diagnose_waves", "labels", "check_labels", "explain",
            "train_models", "bootstrap_ci", "scrape_corpus", "check_corpus", "build_chunks", "retrieval",
            "build_embeddings", "benchmark_retrieval", "mark_pool", "calibrate_answer_threshold", "answer",
-           "copilot", "live", "build_eda_summary", "add_manual_docs", "live_shift_check"]
+           "copilot", "live", "build_eda_summary", "add_manual_docs", "live_shift_check", "app_core", "app_data", "live_data"]
 
 cells = []
 
@@ -38,7 +38,7 @@ md("""
 CS5079 Applied AI, CA1 Task 1. University of Aberdeen.
 
 **Repository:** https://github.com/puniaiml/north-sea-risk-copilot
-**Deployed app:** SET_LINK_BEFORE_SUBMISSION
+**Deployed app:** https://north-sea-risk-copilot.streamlit.app
 
 Run the notebook top to bottom. Outputs are kept. Each run cell skips work whose output already exists, so a full run on a prepared repository takes minutes. Set `FORCE = True` in section 1 to rebuild everything (data collection and embeddings take hours).
 
@@ -71,7 +71,7 @@ ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
 os.chdir(ROOT)
 print("Project root:", ROOT)
 FORCE = False
-for sub in ("src", "app", "data/raw", "data/processed", "data/benchmark", "models", "tests"):
+for sub in ("src", "app_pages", "data/raw", "data/processed", "data/benchmark", "models", "tests"):
     (ROOT / sub).mkdir(parents=True, exist_ok=True)
 
 
@@ -98,7 +98,9 @@ sh(f"{sys.executable} -m pip install -q pandas numpy scikit-learn xgboost joblib
 
 for name in SOURCES:
     code(f"%%writefile src/{name}.py\n" + (ROOT / "src" / f"{name}.py").read_text().rstrip("\n"))
-code("%%writefile app/streamlit_app.py\n" + (ROOT / "app" / "streamlit_app.py").read_text().rstrip("\n"))
+code("%%writefile app.py\n" + (ROOT / "app.py").read_text().rstrip("\n"))
+for page in sorted((ROOT / "app_pages").glob("*.py")):
+    code(f"%%writefile app_pages/{page.name}\n" + page.read_text().rstrip("\n"))
 code("%%writefile requirements.txt\n" + (ROOT / "requirements.txt").read_text().rstrip("\n"))
 
 md("""
@@ -227,9 +229,9 @@ for q in ["When should crew transfers to turbines stop because of wave height?",
 
 md("""
 ## 9. Deployment
-The app is a Streamlit application deployed from the GitHub repository (main file `app/streamlit_app.py`, Python 3.11). It has five tabs: Live Forecast (Open-Meteo forecast and marine APIs, same feature code as training), Safety Assistant, Replay to 10 Nov 2026, Data and EDA, Model Benchmarks.
+The app is a Streamlit application deployed from the GitHub repository (main file `app.py`, Python 3.11). Pages: Risk forecast (test replay to 10 Nov 2026, and a Live mode that uses the Open-Meteo forecast and marine APIs with the same feature code as training), Safety guidance (cited answers), Model performance, Data, About.
 
-**Public link:** SET_LINK_BEFORE_SUBMISSION
+**Public link:** https://north-sea-risk-copilot.streamlit.app
 
 Screenshots of each tab are in the report. The test suite below runs offline.
 """)
