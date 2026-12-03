@@ -20,7 +20,7 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "notebooks" / "CS5079_T
 SOURCES = ["config", "collect_weather", "check_metocean", "diagnose_waves", "labels", "check_labels", "explain",
            "train_models", "bootstrap_ci", "scrape_corpus", "check_corpus", "build_chunks", "retrieval",
            "build_embeddings", "benchmark_retrieval", "mark_pool", "calibrate_answer_threshold", "answer",
-           "copilot", "live", "build_eda_summary", "add_manual_docs", "live_shift_check"]
+           "copilot", "live", "build_eda_summary", "add_manual_docs", "live_shift_check", "app_core", "app_data", "live_data"]
 
 cells = []
 
@@ -38,7 +38,7 @@ md("""
 CS5079 Applied AI, CA1 Task 1. University of Aberdeen.
 
 **Repository:** https://github.com/puniaiml/north-sea-risk-copilot
-**Deployed app:** SET_LINK_BEFORE_SUBMISSION
+**Deployed app:** https://north-sea-risk-copilot.streamlit.app
 
 Run the notebook top to bottom. Outputs are kept. Each run cell skips work whose output already exists, so a full run on a prepared repository takes minutes. Set `FORCE = True` in section 1 to rebuild everything (data collection and embeddings take hours).
 
@@ -70,8 +70,9 @@ import matplotlib.pyplot as plt
 ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
 os.chdir(ROOT)
 print("Project root:", ROOT)
+PY = f'"{sys.executable}"'
 FORCE = False
-for sub in ("src", "app", "data/raw", "data/processed", "data/benchmark", "models", "tests"):
+for sub in ("src", "app_pages", "data/raw", "data/processed", "data/benchmark", "models", "tests"):
     (ROOT / sub).mkdir(parents=True, exist_ok=True)
 
 
@@ -93,12 +94,14 @@ def step(cmd, outputs):
     sh(cmd)
 """)
 code("""
-sh(f"{sys.executable} -m pip install -q pandas numpy scikit-learn xgboost joblib requests beautifulsoup4 rank_bm25 streamlit plotly pdfplumber pytest matplotlib")
+sh(f"{PY} -m pip install -q pandas numpy scikit-learn xgboost joblib requests beautifulsoup4 rank_bm25 streamlit plotly pdfplumber pytest matplotlib")
 """)
 
 for name in SOURCES:
     code(f"%%writefile src/{name}.py\n" + (ROOT / "src" / f"{name}.py").read_text().rstrip("\n"))
-code("%%writefile app/streamlit_app.py\n" + (ROOT / "app" / "streamlit_app.py").read_text().rstrip("\n"))
+code("%%writefile app.py\n" + (ROOT / "app.py").read_text().rstrip("\n"))
+for page in sorted((ROOT / "app_pages").glob("*.py")):
+    code(f"%%writefile app_pages/{page.name}\n" + page.read_text().rstrip("\n"))
 code("%%writefile requirements.txt\n" + (ROOT / "requirements.txt").read_text().rstrip("\n"))
 
 md("""
@@ -114,8 +117,8 @@ md("""
 
 md("## 3. Data collection (own code, Open-Meteo API)")
 code("""
-step(f"{sys.executable} src/collect_weather.py", ["data/raw/north_sea_metocean.csv"])
-step(f"{sys.executable} src/check_metocean.py", [])
+step(f"{PY} src/collect_weather.py", ["data/raw/north_sea_metocean.csv"])
+step(f"{PY} src/check_metocean.py", [])
 """)
 code("""
 wx = pd.read_csv(ROOT / "data/raw/north_sea_metocean.csv", parse_dates=["time"])
@@ -127,7 +130,7 @@ eda_cells.add(md, code)
 
 md("## 5. Preprocessing, labels and feature engineering")
 code("""
-step(f"{sys.executable} src/check_labels.py", [])
+step(f"{PY} src/check_labels.py", [])
 """)
 md("""
 ## 6. Candidate models and training
@@ -135,9 +138,9 @@ Logistic Regression, Random Forest and XGBoost are tuned on the 2025 validation 
 The selection rule is fixed before the test year is scored: size and latency limits, Critical recall within 0.03 of the best, then best validation macro-F1.
 """)
 code("""
-step(f"{sys.executable} src/train_models.py --out-dir models/base", ["models/base/results.json"])
-step(f"{sys.executable} src/train_models.py --features extended --out-dir models/extended", ["models/extended/results.json"])
-step(f"{sys.executable} src/train_models.py --features extended --critical-weight 1.5", ["models/best_model.joblib", "models/results.json"])
+step(f"{PY} src/train_models.py --out-dir models/base", ["models/base/results.json"])
+step(f"{PY} src/train_models.py --features extended --out-dir models/extended", ["models/extended/results.json"])
+step(f"{PY} src/train_models.py --features extended --critical-weight 1.5", ["models/best_model.joblib", "models/results.json"])
 """)
 code("""
 res = json.load(open(ROOT / "models/results.json"))
@@ -159,14 +162,14 @@ The deployed model is XGBoost on the extended feature set with a Critical class 
 The 2026 test year was looked at for the extended model and once more for the weighted model. This is a disclosed limit.
 """)
 code("""
-step(f"{sys.executable} src/bootstrap_ci.py --split test base=models/base extended=models/extended final=models", ["models/bootstrap_test.json"])
+step(f"{PY} src/bootstrap_ci.py --split test base=models/base extended=models/extended final=models", ["models/bootstrap_test.json"])
 """)
 md("""
 **Forecast inputs instead of reanalysis.** The live tab feeds the model forecast-model values, but it was trained on reanalysis. The next cell downloads archived forecast values for the 2026 test period from the Open-Meteo historical forecast API, builds the inputs with the same code and scores the model on the same labels. This turns the main live-mode limit into a number.
 """)
 code("""
 try:
-    step(f"{sys.executable} src/live_shift_check.py", ["models/live_shift.json"])
+    step(f"{PY} src/live_shift_check.py", ["models/live_shift.json"])
 except RuntimeError as exc:
     print("Forecast comparison not run:", exc)
 shift_path = ROOT / "models/live_shift.json"
@@ -193,9 +196,9 @@ md("""
 BM25, MiniLM dense embeddings and hybrid (reciprocal rank fusion) are compared on a benchmark of queries marked by one rater, core corpus only. The app uses the method with the best MRR. Answers are extractive: sentences copied from the top passages with source numbers, and a "no guidance found" reply when the best keyword score is below a calibrated threshold. No text generation model is used.
 """)
 code("""
-step(f"{sys.executable} src/scrape_corpus.py", ["data/raw/corpus/documents.jsonl"])
-step(f"{sys.executable} src/check_corpus.py", [])
-step(f"{sys.executable} src/build_chunks.py", ["data/processed/chunks.jsonl"])
+step(f"{PY} src/scrape_corpus.py", ["data/raw/corpus/documents.jsonl"])
+step(f"{PY} src/check_corpus.py", [])
+step(f"{PY} src/build_chunks.py", ["data/processed/chunks.jsonl"])
 """)
 code("""
 bench = ROOT / "data/benchmark/retrieval_results.json"
@@ -227,14 +230,14 @@ for q in ["When should crew transfers to turbines stop because of wave height?",
 
 md("""
 ## 9. Deployment
-The app is a Streamlit application deployed from the GitHub repository (main file `app/streamlit_app.py`, Python 3.11). It has five tabs: Live Forecast (Open-Meteo forecast and marine APIs, same feature code as training), Safety Assistant, Replay to 10 Nov 2026, Data and EDA, Model Benchmarks.
+The app is a Streamlit application deployed from the GitHub repository (main file `app.py`, Python 3.11). Pages: Risk forecast (test replay to 10 Nov 2026, and a Live mode that uses the Open-Meteo forecast and marine APIs with the same feature code as training), Safety guidance (cited answers), Model performance, Data, About.
 
-**Public link:** SET_LINK_BEFORE_SUBMISSION
+**Public link:** https://north-sea-risk-copilot.streamlit.app
 
 Screenshots of each tab are in the report. The test suite below runs offline.
 """)
 code("""
-sh(f"{sys.executable} -m pytest -q --color=no tests")
+sh(f"{PY} -m pytest -q --color=no tests")
 """)
 
 md("""

@@ -79,7 +79,7 @@ with top_left:
         st.page_link("app_pages/guidance.py", label="See safety guidance for this forecast",
                      icon=":material/menu_book:")
     st.caption(":material/info: Decision support for coursework only. Not for operational use.")
-    
+
 
 with map_right:
     # st.subheader("Regional picture")
@@ -105,7 +105,7 @@ with map_right:
         for i, name in enumerate(core.CLASS_NAMES):
             st.badge(f"{name} ({int((hour_rows['pred'] == i).sum())})", icon=ICON[i], color=BADGE[i])
     # st.caption("Each site's forecast for the same hour. Black ring: selected site. Click a marker to switch.")
-    
+
 
 st.divider()
 class_col, chart_col = st.columns([4, 2], gap="large")
@@ -163,5 +163,3 @@ with chart_col:
         st.metric("Gusts at 10 m", f"{row['wind_gusts_10m']:.1f} m/s")
         st.metric("Wave period", f"{row['wave_period']:.1f} s")
         st.metric("Pressure, 3 h change", f"{row['pressure_delta_3h']:+.1f} hPa")
-
-    

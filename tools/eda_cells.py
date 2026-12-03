@@ -8,7 +8,7 @@ def add(md, code):
 Plots first, then what each one means for the model. Thresholds are the assumed class limits from `src/config.py`.
 """)
     code("""
-step(f"{sys.executable} src/build_eda_summary.py", ["data/processed/eda/eda_facts.json"])
+step(f"{PY} src/build_eda_summary.py", ["data/processed/eda/eda_facts.json"])
 sys.path.insert(0, str(ROOT / "src"))
 import config as cfg
 TH = cfg.THRESHOLD_SETS[cfg.ACTIVE_THRESHOLDS]

@@ -23,11 +23,14 @@ page = st.navigation(
                 help="Forecast of the worst conditions in the next 6 hours for one site and hour, "
                      "with the reasons behind it and what actually happened."),
         st.Page("app_pages/guidance.py", title="Safety guidance", icon=":material/menu_book:",
-                help="HSE and MAIB guidance that matches the forecast hazard, with cited passages "
-                     "and links to the source documents."),
+                help="Ask a question or follow the forecast hazard. Answers are sentences copied from HSE, MAIB "
+                     "and other guidance, with numbered sources and links, or a clear note that nothing was found."),
         st.Page("app_pages/performance.py", title="Model performance", icon=":material/monitoring:",
                 help="Test-year results of every model against persistence, by site and month, "
                      "with bootstrap confidence intervals."),
+        st.Page("app_pages/data.py", title="Data", icon=":material/database:",
+                help="The weather data and safety corpus behind the copilot: seasons, class balance, "
+                     "site correlation and corpus contents."),
         st.Page("app_pages/about.py", title="About", icon=":material/info:",
                 help="Data sources, thresholds, method and limitations."),
     ],
@@ -91,7 +94,7 @@ with st.sidebar:
                  format_func=core.time_label, persist_state="session",
                  help="Defaults to the latest hour in the sample for this site.")
     st.caption(f"{len(options)} of {len(site_rows)} sampled hours. "
-               "The model never saw 2026 during training or selection.")
+               "The model was trained and chosen on earlier years. 2026 was held out of training.")
     st.session_state.view = dict(time=st.session_state.time, source=app_data.TEST)
 
 page.run()

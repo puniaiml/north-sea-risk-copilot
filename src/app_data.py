@@ -1,10 +1,14 @@
 """Cached loaders shared by the app pages."""
 
+import importlib.util
+
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 import app_core as core
 import config as cfg
+import copilot
 import live_data
 import retrieval
 
@@ -23,10 +27,35 @@ def sample():
     return core.add_predictions(artifacts(), core.load_sample())
 
 
-@st.cache_resource(show_spinner="Loading the search index and MiniLM encoder (first run takes a minute)...")
-def retrievers():
-    """BM25, dense and hybrid search over the safety corpus."""
-    return retrieval.load_retrievers()
+def dense_available():
+    """True when embeddings exist and the MiniLM library is installed, so dense and hybrid search can run."""
+    return cfg.EMBEDDINGS_PATH.exists() and importlib.util.find_spec("sentence_transformers") is not None
+
+
+@st.cache_resource(show_spinner="Loading the safety corpus...")
+def search(all_documents=False, with_embeddings=False):
+    """Retrievers over the offshore-focused or all documents, and the search methods they support.
+
+    The MiniLM encoder is loaded only when asked for and installed. Otherwise search is keyword (BM25) only.
+    """
+    chunks = retrieval.load_chunks()
+    embeddings, encode = None, None
+    if with_embeddings and dense_available():
+        try:
+            encode = retrieval.load_encoder()
+            embeddings = np.load(cfg.EMBEDDINGS_PATH)
+        except Exception:
+            encode, embeddings = None, None
+    return copilot.core_retriever(chunks, embeddings, encode, core_only=not all_documents)
+
+
+@st.cache_data
+def csv_file(path):
+    """A small CSV summary file as a DataFrame, or None if it does not exist yet."""
+    try:
+        return pd.read_csv(path, index_col=0) if str(path).endswith("eda_corr.csv") else pd.read_csv(path)
+    except OSError:
+        return None
 
 
 @st.cache_data

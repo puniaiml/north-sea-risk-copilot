@@ -27,13 +27,14 @@ def points(diff):
     """A difference between two shares, in percentage points, as plain words."""
     return f"{abs(diff) * 100:.1f} points {'better' if diff > 0 else 'worse' if diff < 0 else 'apart'}"
 
-st.caption(f"2026 test year, {res['split']['test']:,} site-hours, scored once after the model was chosen on "
-           f"2025. Thresholds: '{res['threshold_set']}', features: '{res['feature_set']}'.")
+st.caption(f"2026 test year, {res['split']['test']:,} site-hours. Trained before 2025 and chosen on 2025. The 2026 scores were also "
+           f"looked at when the extended-feature and class-weighted versions were compared, so they are not a single untouched test. "
+           f"Thresholds: '{res['threshold_set']}', features: '{res['feature_set']}'.")
 if app_data.is_live():
     st.info("These scores are from the 2026 test year. Live mode feeds our model readings from Open-Meteo's live weather data "
             "rather than the archive it was trained on, so live accuracy may differ. Live results so far are as below: ", 
             icon=":material/info:")
-    
+
     st.subheader("Live forecasts")
     live_log = live_data.log_summary(live_data.read_log())
     if live_log:
@@ -82,6 +83,28 @@ with st.container(horizontal=True):
     st.metric("Prediction time", f"{win['latency_ms']:.1f} ms", border=True,
               help=f"Average time to forecast one location at one hour, on a single CPU thread. Model size {win['size_mb']:.1f} MB.")
 st.caption(LEGEND)
+
+shift = app_data.json_file(str(cfg.MODELS_DIR / "live_shift.json"))
+if shift:
+    st.subheader("Forecast-model inputs instead of reanalysis")
+    r_in, f_in = shift["reanalysis_inputs"], shift["forecast_inputs"]
+    with st.container(horizontal=True):
+        st.metric("macro-F1 with forecast inputs", f"{f_in['macro_f1']:.3f}", border=True,
+                  **vs_baseline(d := f_in["macro_f1"] - r_in["macro_f1"], f"{abs(d):.3f} {'better' if d > 0 else 'worse'} than reanalysis inputs"),
+                  help=f"Reanalysis inputs: {r_in['macro_f1']:.3f}.")
+        st.metric("Critical recall with forecast inputs", f"{f_in['critical_recall']:.1%}", border=True,
+                  **vs_baseline(d := f_in["critical_recall"] - r_in["critical_recall"], points(d)),
+                  help=f"Reanalysis inputs: {r_in['critical_recall']:.1%}.")
+    bias = pd.DataFrame(shift["input_bias"]).T.rename_axis("Variable").reset_index()
+    st.dataframe(bias.rename(columns={"hours": "Hours", "bias": "Mean difference", "mae": "Mean absolute difference", "corr": "Correlation"}),
+                 hide_index=True, column_config={"Mean difference": st.column_config.NumberColumn(format="%+.3f"),
+                                                 "Mean absolute difference": st.column_config.NumberColumn(format="%.3f"),
+                                                 "Correlation": st.column_config.NumberColumn(format="%.3f"),
+                                                 "Hours": st.column_config.NumberColumn(format="%d")},
+                 alt="Difference between archived forecast-model values and reanalysis values for wind and waves")
+    st.caption(f"Measured on {shift['hours']:,} site-hours from {shift['period'][0]} to {shift['period'][1]} with archived Open-Meteo forecast "
+               "values as inputs, scored against labels built from reanalysis. The labels are built from reanalysis, so any forecast error "
+               "also counts as a model error here. Live mode feeds the model forecast-model values.")
 
 st.subheader("All models")
 table = pd.DataFrame([
@@ -202,4 +225,3 @@ else:
     st.info("Run `python src/benchmark_retrieval.py pool --core-only`, mark the pool, then "
             "`python src/benchmark_retrieval.py evaluate --core-only`. Results will appear here.",
             title="Not run yet", icon=":material/pending:")
-

@@ -129,9 +129,7 @@ EDA_DIR = PROCESSED_DIR / "eda"
 
 ATM_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 MAR_FORECAST_URL = "https://marine-api.open-meteo.com/v1/marine"
-LIVE_PAST_DAYS = 3
 LIVE_FORECAST_DAYS = 2
-LIVE_CACHE_S = 900
 
 ANSWER_MIN_SCORE = 6.0
 ANSWER_THRESHOLD_PATH = BENCH_DIR / "answer_threshold.json"

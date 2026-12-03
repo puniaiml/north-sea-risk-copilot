@@ -44,7 +44,7 @@ pip install -r requirements-dev.txt
 
 14. `python src/calibrate_answer_threshold.py` uses the marked benchmark to choose the BM25 score below which the app says "no guidance found" (answerable versus unanswerable queries) and writes `data/benchmark/answer_threshold.json`. Run it after the benchmark and commit the file. Without it the app uses the default in `config.py` and says so.
 
-15. Growing the corpus with documents you download yourself: put the files in `data/raw/manual/`, copy `data/manual_manifest_template.csv` to `data/raw/manual/manifest.csv`, fill in the real dates from each publisher's page (an optional `download_url` column lets the script download the file itself), then run `python src/add_manual_docs.py`, `python src/build_chunks.py` and, if you use dense search, `python src/build_embeddings.py`. Only add documents you are allowed to use and do not commit the files. The retrieval benchmark in `data/benchmark/` was marked on the original corpus, so do not rerun `evaluate` after adding documents. Report it as measured on the original corpus.
+15. Growing the corpus with documents you download yourself: put the files in `data/raw/manual/`, copy `data/manual_manifest_template.csv` to `data/raw/manual/manifest.csv`, fill in the real dates from each publisher's page (an optional `download_url` column lets the script download the file itself), then run `python src/add_manual_docs.py`, `python src/build_chunks.py` and, if you use dense search, `python src/build_embeddings.py`. Only add documents you are allowed to use and do not commit the files. The pool in `data/benchmark/` was marked on the original corpus. If `evaluate` is rerun after adding documents, passages from the new documents were never marked, so report which corpus the committed `retrieval_results.json` was produced on.
 
 16. `python src/live_shift_check.py` downloads archived forecast-model values for the 2026 test period (Open-Meteo historical forecast API, cached in `data/raw/live_shift/`), builds the model inputs from them and scores the model on the same labels as the reanalysis test. It writes `models/live_shift.json`, which the Live tab quotes. Commit that file.
 
@@ -54,14 +54,15 @@ pip install -r requirements-dev.txt
 
     Pages:
     - **Risk forecast**: pick a site and hour in the sidebar to see the forecast class and probabilities, the persistence forecast, the true outcome, conditions against the thresholds and the features behind the forecast. The hour filter can show only Critical hours, Critical hours the model missed or false alarms.
-    - **Safety guidance**: the top 3 HSE and MAIB documents for a search built from the forecast hazard, with the best passage and a source link. Suggested searches follow the forecast hazard and come from `data/safety_guidance_suggestions.csv` (columns `hazard,query`, hazard is wave, wind or general). The search text, method and offshore-only filter can be changed.
-    - **Model performance**: test scores, confusion matrix, results by month and site, bootstrap intervals, and the retrieval benchmark once `retrieval_results.json` exists.
+    - **Safety guidance**: ask any question, or start from a search built from the forecast hazard. The answer is a few sentences copied from the top passages, each tagged with its source number, followed by numbered source cards with links. If the best keyword score is below the calibrated limit (`data/benchmark/answer_threshold.json`) the page says no guidance was found, and when the closest passages still share the question's topic words it shows them as related background with a warning. Filters cover document type, year, undated documents and the number of sources. Dense and hybrid search appear only when `sentence-transformers` is installed (it is not in the deployment `requirements.txt`, so the deployed app uses BM25, which won the benchmark). Suggested searches come from `data/safety_guidance_suggestions.csv`. The answer logic is in `src/answer.py` and `src/copilot.py`.
+    - **Model performance**: test scores, confusion matrix, results by month and site, bootstrap intervals, the measured effect of forecast-model inputs (`models/live_shift.json`), and the retrieval benchmark once `retrieval_results.json` exists.
+    - **Data**: seasonal pattern, class balance, site correlation and corpus contents from the small tables in `data/processed/eda`.
     - **About**: method, data sources and limitations.
 
     The app logic is in `src/app_core.py` (tested in `tests/test_app_core.py`), cached loaders in `src/app_data.py` and the pages in `app_pages/`. `requirements.txt` lists only what the app needs, for deployment.
  
 
-Live mode limits: the model was trained on reanalysis data and live values come from forecast models, so a small shift exists. Run step 16 to measure it. The site position features are set to their training values.
+Live mode limits: the model was trained on reanalysis data and live values come from forecast models, so a small shift exists. `models/live_shift.json` (step 16) measures it, and the Model performance page shows the result. The site position features are set to their training values.
  
 ## Notes
 
