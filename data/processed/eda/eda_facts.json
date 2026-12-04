@@ -19,8 +19,8 @@
     "wave_warn": 1.5,
     "wave_crit": 2.0
   },
-  "chunks": 19643,
-  "documents": 534,
-  "core_documents": 93,
-  "core_chunks": 1660
+  "chunks": 19717,
+  "documents": 536,
+  "core_documents": 95,
+  "core_chunks": 1734
 }

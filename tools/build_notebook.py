@@ -78,7 +78,7 @@ for sub in ("src", "app_pages", "data/raw", "data/processed", "data/benchmark", 
 
 def sh(cmd):
     \"\"\"Run a shell command from the project root and stream its output.\"\"\"
-    proc = subprocess.Popen(cmd, shell=True, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.Popen(cmd, shell=True, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     for line in proc.stdout:
         print(line, end="")
     code = proc.wait()
@@ -98,11 +98,11 @@ sh(f"{PY} -m pip install -q pandas numpy scikit-learn xgboost joblib requests be
 """)
 
 for name in SOURCES:
-    code(f"%%writefile src/{name}.py\n" + (ROOT / "src" / f"{name}.py").read_text().rstrip("\n"))
-code("%%writefile app.py\n" + (ROOT / "app.py").read_text().rstrip("\n"))
+    code(f"%%writefile src/{name}.py\n" + (ROOT / "src" / f"{name}.py").read_text(encoding="utf-8").rstrip("\n"))
+code("%%writefile app.py\n" + (ROOT / "app.py").read_text(encoding="utf-8").rstrip("\n"))
 for page in sorted((ROOT / "app_pages").glob("*.py")):
-    code(f"%%writefile app_pages/{page.name}\n" + page.read_text().rstrip("\n"))
-code("%%writefile requirements.txt\n" + (ROOT / "requirements.txt").read_text().rstrip("\n"))
+    code(f"%%writefile app_pages/{page.name}\n" + page.read_text(encoding="utf-8").rstrip("\n"))
+code("%%writefile requirements.txt\n" + (ROOT / "requirements.txt").read_text(encoding="utf-8").rstrip("\n"))
 
 md("""
 ## 2. Project definition
@@ -143,7 +143,7 @@ step(f"{PY} src/train_models.py --features extended --out-dir models/extended", 
 step(f"{PY} src/train_models.py --features extended --critical-weight 1.5", ["models/best_model.joblib", "models/results.json"])
 """)
 code("""
-res = json.load(open(ROOT / "models/results.json"))
+res = json.load(open(ROOT / "models/results.json", encoding="utf-8"))
 tbl = pd.DataFrame({k: {m: v.get(m) for m in ("val_macro_f1", "val_crit_recall", "test_macro_f1", "test_crit_recall")}
                     for k, v in res["models"].items()}).T.round(3)
 print("Winner:", res["winner"], "| feature set:", res["feature_set"], "| critical weight:", res["critical_weight"])
@@ -174,7 +174,7 @@ except RuntimeError as exc:
     print("Forecast comparison not run:", exc)
 shift_path = ROOT / "models/live_shift.json"
 if shift_path.exists():
-    shift = json.load(open(shift_path))
+    shift = json.load(open(shift_path, encoding="utf-8"))
     display(pd.DataFrame({k: {"macro_F1": shift[k]["macro_f1"], "Critical_recall": shift[k]["critical_recall"]}
                           for k in ("reanalysis_inputs", "forecast_inputs")}).T.round(3))
     display(pd.DataFrame(shift["input_bias"]).T.round(3))
@@ -203,14 +203,14 @@ step(f"{PY} src/build_chunks.py", ["data/processed/chunks.jsonl"])
 code("""
 bench = ROOT / "data/benchmark/retrieval_results.json"
 if bench.exists():
-    rr = json.load(open(bench))
+    rr = json.load(open(bench, encoding="utf-8"))
     display(pd.DataFrame(rr["methods"]).T.round(3))
 else:
     print("Run the marking steps in the README (section 11), then src/benchmark_retrieval.py evaluate --core-only.")
 """)
 code("""
 th = ROOT / "data/benchmark/answer_threshold.json"
-print(th.read_text() if th.exists() else "No calibrated threshold, the app uses the default in config.py")
+print(th.read_text(encoding="utf-8") if th.exists() else "No calibrated threshold, the app uses the default in config.py")
 """)
 code("""
 sys.path.insert(0, str(ROOT / "src"))

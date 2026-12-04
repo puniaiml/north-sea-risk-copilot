@@ -1,5 +1,10 @@
--r requirements.txt
+﻿-r requirements.txt
 requests
 beautifulsoup4
 pdfplumber
 pytest
+matplotlib
+altair
+sentence-transformers
+nbformat
+ipykernel

@@ -93,7 +93,7 @@ ax.grid(False); ax.set_title("Wave height correlation between sites"); fig.color
     md("**4.6 Spatial link.** Nearby sites move together and distant ones less. The extended feature set adds summaries of the other sites, because a storm often reaches one site before another.")
     code("""
 corp = pd.read_csv(ROOT / "data/processed/eda/eda_corpus.csv")
-facts = json.load(open(ROOT / "data/processed/eda/eda_facts.json"))
+facts = json.load(open(ROOT / "data/processed/eda/eda_facts.json", encoding="utf-8"))
 print({k: facts[k] for k in ("rows", "first_hour", "last_hour", "documents", "chunks", "core_documents", "core_chunks") if k in facts})
 corp["group"] = corp["source"] + " / " + corp["doc_type"] + np.where(corp["core"], " (core)", "")
 ax = corp.set_index("group")["documents"].sort_values().plot.barh(figsize=(8, 3.5), color="#4c78a8")
